@@ -1,6 +1,7 @@
 import { Aperture, ArrowUpRight, Clipboard, Star } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
 import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo } from '../types/memo';
+import { usePointerPosition } from '../utils/pointerPosition';
 import { ParamBadge } from './ParamBadge';
 
 export function MemoCard({ memo, onOpen, onFavorite, onCopy, pending, index }: {
@@ -16,9 +17,20 @@ export function MemoCard({ memo, onOpen, onFavorite, onCopy, pending, index }: {
   const source = SOURCE_APP_META[memo.sourceApp];
   const category = STYLE_CATEGORY_META[memo.category];
   const params = memo.groups.flatMap(group => group.params);
+  const tilt = usePointerPosition((card, x, y) => {
+    card.style.setProperty('--card-rx', `${(1 - y * 2) * 4}deg`);
+    card.style.setProperty('--card-ry', `${(x * 2 - 1) * 5}deg`);
+    card.style.setProperty('--glare-x', `${x * 100}%`);
+    card.style.setProperty('--glare-y', `${y * 100}%`);
+    card.setAttribute('data-tilting', '');
+  }, card => {
+    card.style.removeProperty('--card-rx');
+    card.style.removeProperty('--card-ry');
+    card.removeAttribute('data-tilting');
+  });
 
   return (
-    <article className="memo-card" style={{
+    <article className="memo-card" {...tilt} style={{
       viewTransitionName: 'memo-' + memo.id.replace(/[^a-zA-Z0-9-]/gu, char => '_' + char.codePointAt(0)!.toString(16) + '_'),
       '--stagger': Math.min(index, 8) + 3,
     } as CSSProperties}>
@@ -37,8 +49,8 @@ export function MemoCard({ memo, onOpen, onFavorite, onCopy, pending, index }: {
             </div>
           </div>
           <div className="card-swatches" role="group" aria-label={category.label + '色板'}>
-            {category.swatches.map(hex => <span key={hex} role="img" title={hex} aria-label={hex}
-              style={{ backgroundColor: hex }} />)}
+            {category.swatches.map(hex => <span key={hex} role="img" data-hex={hex} aria-label={hex}
+              style={{ '--swatch': hex } as CSSProperties} />)}
           </div>
         </div>
         <div className="card-content">

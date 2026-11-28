@@ -7,12 +7,14 @@ import { FollowAlongDialog } from './components/FollowAlongDialog';
 import { HeaderBar, type Theme } from './components/HeaderBar';
 import { HeroSplitStage } from './components/HeroSplitStage';
 import { ImportEditDialog } from './components/ImportEditDialog';
+import { InteractiveBackdrop } from './components/InteractiveBackdrop';
 import { MemoCard } from './components/MemoCard';
 import { SlidingTabs } from './components/SlidingTabs';
 import { SmartNoteBento } from './components/SmartNoteBento';
 import { loadAISettings, saveAISettings } from './services/aiVision';
 import { clearAllMemos, deleteMemo, exportBackupJson, getAllMemos, importBackupJson, restoreSeedMemos, saveMemo, toggleFavorite } from './services/db';
 import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo, type ExtractedMemo, type StoredImage } from './types/memo';
+import { useSpotlight } from './utils/pointerPosition';
 import { formatMemo, imageFilesFromClipboard, runWithViewTransition } from './utils/webPlatform';
 
 const THEME_KEY = 'colormemo-theme';
@@ -94,6 +96,7 @@ export default function App() {
   const importRef = useRef<HTMLInputElement>(null);
   const backupBusy = useRef(false);
   const favoriteQueue = useRef(new Set<string>());
+  const spotlight = useSpotlight();
 
   const notify = useCallback((text: string, error = false) => setToast({ text, error, id: ++toastIndex.current }), []);
   const refresh = useCallback(async () => { setMemos(await getAllMemos()); }, []);
@@ -236,6 +239,7 @@ export default function App() {
   const stats = [['配方归档', memos.length], ['风格分类', new Set(memos.map(memo => memo.category)).size], ['灵感收藏', favoriteCount]] as const;
 
   return <>
+    <InteractiveBackdrop />
     <HeaderBar theme={theme} hasApiKey={Boolean(settings.apiKey.trim())} onTheme={toggleTheme} onNew={openNew} onSettings={() => setSettingsOpen(true)} busy={busy}
       onExport={exportBackup} onImport={() => importRef.current?.click()} onClear={() => setClearOpen(true)}
       onRestore={() => void backupAction(async () => { const restored = await restoreSeedMemos(); await refresh(); notify(restored ? `已恢复 ${restored} 条示例配方` : '示例配方已齐全'); })} />
@@ -246,7 +250,8 @@ export default function App() {
     }} />
 
     <main className="shell main-shell">
-      <div className="hero-grid">
+      <div className="hero-grid" {...spotlight}>
+        <div className="spotlight-blueprint" aria-hidden="true" />
         <section className="archive-hero print-enter" aria-labelledby="archive-title">
           <div className="hero-copy">
             <p className="eyebrow issue-kicker"><span>№ 01</span><span>EDITORIAL COLOR ARCHIVE &amp; RECIPE CLIPPER</span></p>

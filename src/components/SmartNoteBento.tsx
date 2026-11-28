@@ -2,6 +2,8 @@ import { ArrowRight, ArrowUpRight, Check, ImagePlus, Scissors, X } from 'lucide-
 import { useRef, useState } from 'react';
 import { parseSocialNote } from '../services/socialNoteParser';
 import { MAX_MEMO_IMAGES, type AISettings, type ExtractedMemo, type StoredImage } from '../types/memo';
+import { useMagnetic } from '../utils/magnetic';
+import { useSpotlight } from '../utils/pointerPosition';
 import { imageFilesFromClipboard } from '../utils/webPlatform';
 
 const samples = [
@@ -41,6 +43,8 @@ export function SmartNoteBento({ settings, onSave }: {
   const dragDepth = useRef(0);
   const working = useRef(false);
   const busy = stage !== undefined;
+  const spotlight = useSpotlight();
+  const submitMagnet = useMagnetic();
 
   function addFiles(incoming: File[]) {
     if (working.current || !incoming.length) return;
@@ -98,10 +102,13 @@ export function SmartNoteBento({ settings, onSave }: {
     setDragging(false);
     addFiles([...event.dataTransfer.files]);
   }}>
-    <p className="clipper-annotation">把小红书文案丢进来，秒拆配方归档！
-      <svg viewBox="0 0 52 31" aria-hidden="true"><path d="M49 3C38 21 26 25 6 23m8-8-9 8 12 5" /></svg>
+    <p className="clipper-annotation mixed-type">
+      <span className="annotation-kicker mono" lang="en">01 // QUICK CLIP</span>
+      <span className="annotation-copy">粘贴小红书文案，自动拆解参数归档</span>
+      <svg className="annotation-arrow" viewBox="0 0 28 16" aria-hidden="true"><path d="M2 2v8h22m-4-4 5 4-5 4" /></svg>
     </p>
-    <div className="recipe-ticket">
+    <div className="recipe-ticket" {...spotlight}>
+      <div className="spotlight-blueprint" aria-hidden="true" />
       <div className="ticket-heading">
         <p className="ticket-name" lang="en"><Scissors size={15} /> RECIPE CLIPPER <span aria-hidden="true">//</span></p>
         <h2 id="smart-title">笔记拆解器</h2>
@@ -132,7 +139,7 @@ export function SmartNoteBento({ settings, onSave }: {
             onClick={() => { setText(sample.text); setError(''); }}><span>{sample.label}</span><ArrowUpRight size={14} /></button>)}
         </div>
         <div className="smart-submit">
-          <button type="submit" className="button button-primary clipper-submit" disabled={busy || (!text.trim() && !files.length)}>
+          <button type="submit" className="button button-primary clipper-submit magnetic-button" {...submitMagnet} disabled={busy || (!text.trim() && !files.length)}>
             <Scissors size={17} />{busy ? '正在处理笔记…' : '拆解调色方案并归档'}{!busy && <ArrowRight size={18} />}
           </button>
           {busy && <ol className="parse-stages" aria-label="解析进度">

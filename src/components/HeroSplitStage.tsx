@@ -1,5 +1,6 @@
 import { Aperture, ChevronsLeftRight, Film } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
+import { usePointerPosition } from '../utils/pointerPosition';
 import { SlidingTabs } from './SlidingTabs';
 
 const scenes = [
@@ -12,12 +13,22 @@ type Scene = (typeof scenes)[number];
 export function HeroSplitStage() {
   const [scene, setScene] = useState<Scene>(scenes[0]);
   const [split, setSplit] = useState(48);
-  const image = `/samples/${scene.id}.jpg`;
+  const handleTracking = usePointerPosition((view, _x, y) => {
+    view.style.setProperty('--handle-y', `${32 + y * 36}%`);
+  }, view => view.style.removeProperty('--handle-y'));
 
   return <figure className="split-stage">
-    <div className="split-view" style={{ '--split': `${split}%` } as CSSProperties}>
-      <img className="stage-photo" src={image} alt={scene.label.slice(3)} fetchPriority="high" />
-      <img className="stage-photo stage-raw" src={image} alt="" aria-hidden="true" />
+    <div className="split-view" style={{ '--split': `${split}%` } as CSSProperties} {...handleTracking}>
+      <div className="stage-scenes">
+        {scenes.map((option, index) => {
+          const active = option.id === scene.id;
+          const image = `/samples/${option.id}.jpg`;
+          return <div className="stage-scene" key={option.id} data-active={active ? '' : undefined} aria-hidden={!active}>
+            <img className="stage-photo" src={image} alt={option.label.slice(3)} fetchPriority={index === 0 ? 'high' : 'low'} />
+            <img className="stage-photo stage-raw" src={image} alt="" aria-hidden="true" />
+          </div>;
+        })}
+      </div>
       <span className="stage-label stage-label-raw">RAW <span>原片</span></span>
       <span className="stage-label stage-label-graded">GRADED <span>调色成片</span></span>
       <span className="stage-seam" aria-hidden="true">

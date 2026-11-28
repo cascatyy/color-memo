@@ -1,5 +1,6 @@
 import { Archive, ChevronDown, Download, Moon, Plus, RotateCcw, SlidersHorizontal, Sun, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useMagnetic } from '../utils/magnetic';
 
 export type Theme = 'dark' | 'light';
 
@@ -20,6 +21,8 @@ export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExpo
   const dataMenu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
   const [scrolled, setScrolled] = useState(false);
+  const themeMagnet = useMagnetic();
+  const importMagnet = useMagnetic();
 
   useEffect(() => {
     const syncScroll = () => setScrolled(window.scrollY > 24);
@@ -72,10 +75,10 @@ export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExpo
           <button type="button" className="button button-quiet header-control" onClick={onSettings} aria-label={hasApiKey ? 'API 设置（已配置密钥）' : 'API 设置'} title={hasApiKey ? 'API 设置（已配置密钥）' : 'API 设置'}>
             <SlidersHorizontal size={16} /><span>API 设置</span>{hasApiKey && <i className="api-dot" aria-hidden="true" />}
           </button>
-          <button type="button" className="icon-button theme-toggle" onClick={onTheme} aria-label={theme === 'dark' ? '切换到纸本模式' : '切换到暗房模式'} title={theme === 'dark' ? 'Editorial Paper · 纸本' : 'Velvet Darkroom · 暗房'}>
+          <button type="button" className="icon-button theme-toggle magnetic-button" {...themeMagnet} onClick={onTheme} aria-label={theme === 'dark' ? '切换到纸本模式' : '切换到暗房模式'} title={theme === 'dark' ? 'Editorial Paper · 纸本' : 'Velvet Darkroom · 暗房'}>
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={16} />}
           </button>
-          <button type="button" className="button button-primary new-memo" aria-label="贴入截图" onClick={onNew}>
+          <button type="button" className="button button-primary new-memo magnetic-button" {...importMagnet} aria-label="贴入截图" onClick={onNew}>
             <Plus size={17} /><span>贴入截图</span><kbd className="cta-kbd">Ctrl+V</kbd>
           </button>
         </div>
