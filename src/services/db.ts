@@ -1,0 +1,187 @@
+import { openDB, type DBSchema } from 'idb';
+import { SEED_MEMOS } from '../data/seedMemos';
+import { isSourceApp, MAX_MEMO_IMAGES, type ColorMemo, type StoredImage } from '../types/memo';
+import { blobToDataUrl } from '../utils/webPlatform';
+
+interface ColorMemoDB extends DBSchema {
+  memos: { key: string; value: ColorMemo };
+  meta: { key: 'gallery-initialized'; value: true };
+}
+
+function addSeedMemos(store: { add(memo: ColorMemo): Promise<string> }, existingIds: string[]) {
+  const existing = new Set(existingIds);
+  return SEED_MEMOS.filter(memo => !existing.has(memo.id)).map(memo => store.add(memo));
+}
+
+let database: ReturnType<typeof initialize> | undefined;
+
+async function initialize() {
+  const db = await openDB<ColorMemoDB>('colormemo-db', 1, {
+    upgrade(connection) {
+      connection.createObjectStore('memos', { keyPath: 'id' });
+      connection.createObjectStore('meta');
+    },
+  });
+
+  try {
+    const tx = db.transaction(['memos', 'meta'], 'readwrite');
+    const memos = tx.objectStore('memos');
+    const meta = tx.objectStore('meta');
+    const [initialized, count] = await Promise.all([meta.get('gallery-initialized'), memos.count()]);
+    if (!initialized) {
+      await Promise.all([
+        ...(count === 0 ? addSeedMemos(memos, []) : []),
+        meta.put(true, 'gallery-initialized'),
+        tx.done,
+      ]);
+    } else {
+      await tx.done;
+    }
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function getDatabase() {
+  database ??= initialize().catch(error => {
+    database = undefined;
+    throw error;
+  });
+  return database;
+}
+
+export async function getAllMemos(): Promise<ColorMemo[]> {
+  const db = await getDatabase();
+  const memos = await db.getAll('memos');
+  return memos.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.frameCode.localeCompare(b.frameCode));
+}
+
+export async function saveMemo(memo: ColorMemo): Promise<void> {
+  const db = await getDatabase();
+  await db.put('memos', memo);
+}
+
+export async function deleteMemo(id: string): Promise<void> {
+  const db = await getDatabase();
+  await db.delete('memos', id);
+}
+
+export async function toggleFavorite(id: string): Promise<ColorMemo | undefined> {
+  const db = await getDatabase();
+  const tx = db.transaction('memos', 'readwrite');
+  const memo = await tx.store.get(id);
+  if (!memo) {
+    await tx.done;
+    return undefined;
+  }
+  const updated = { ...memo, favorite: !memo.favorite, updatedAt: new Date().toISOString() };
+  await Promise.all([tx.store.put(updated), tx.done]);
+  return updated;
+}
+
+export async function clearAllMemos(): Promise<void> {
+  const db = await getDatabase();
+  const tx = db.transaction(['memos', 'meta'], 'readwrite');
+  await Promise.all([tx.objectStore('memos').clear(), tx.objectStore('meta').put(true, 'gallery-initialized'), tx.done]);
+}
+
+export async function restoreSeedMemos(): Promise<number> {
+  const db = await getDatabase();
+  const tx = db.transaction('memos', 'readwrite');
+  const existing = await tx.store.getAllKeys();
+  const additions = addSeedMemos(tx.store, existing);
+  await Promise.all([...additions, tx.done]);
+  return additions.length;
+}
+
+const sampleUrl = /^\/samples\/[\w-]+\.(?:jpe?g|png|webp)$/i;
+const imageDataUrl = /^data:image\/(?:jpe?g|png|webp|avif|gif);base64,[a-z\d+/]+=*$/i;
+
+async function embedSample(image: StoredImage): Promise<StoredImage> {
+  if (!sampleUrl.test(image.dataUrl)) return image;
+  try {
+    const response = await fetch(image.dataUrl, { signal: AbortSignal.timeout(8_000) });
+    if (response.ok) {
+      const encoded = await blobToDataUrl(await response.blob());
+      if (imageDataUrl.test(encoded)) return { ...image, dataUrl: encoded };
+    }
+  } catch {
+    // The bundled sample path remains usable when the asset is unavailable during export.
+  }
+  return image;
+}
+
+export async function exportBackupJson(): Promise<File> {
+  const memos = await getAllMemos();
+  const exportedAt = new Date().toISOString();
+  const embedded = await Promise.all(memos.map(async memo => ({ ...memo, images: await Promise.all(memo.images.map(embedSample)) })));
+  return new File([JSON.stringify({ version: 1, exportedAt, memos: embedded }, null, 2)],
+    `colormemo-${exportedAt.slice(0, 10)}.json`, { type: 'application/json' });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function validDimension(value: unknown): boolean {
+  return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0);
+}
+
+function isImage(value: unknown): value is StoredImage {
+  return isRecord(value) && nonEmptyString(value.id) && nonEmptyString(value.name) &&
+    typeof value.dataUrl === 'string' && (sampleUrl.test(value.dataUrl) || imageDataUrl.test(value.dataUrl)) &&
+    validDimension(value.width) && validDimension(value.height);
+}
+
+function isParam(value: unknown): boolean {
+  return isRecord(value) && nonEmptyString(value.id) && nonEmptyString(value.key) && nonEmptyString(value.value) &&
+    (value.hint === undefined || typeof value.hint === 'string');
+}
+
+function uniqueIds(values: { id: string }[]): boolean {
+  return new Set(values.map(value => value.id)).size === values.length;
+}
+
+function isMemo(value: unknown): value is ColorMemo {
+  if (!isRecord(value)) return false;
+  const { id, frameCode, title, sourceApp, tags, coverImageId, images, groups, note, favorite, createdAt, updatedAt } = value;
+  if (!nonEmptyString(id) || !nonEmptyString(frameCode) || !nonEmptyString(title) || !isSourceApp(sourceApp) ||
+    !Array.isArray(tags) || !tags.every(nonEmptyString) || typeof coverImageId !== 'string' ||
+    !Array.isArray(images) || images.length > MAX_MEMO_IMAGES || !images.every(isImage) || !uniqueIds(images) ||
+    typeof note !== 'string' || typeof favorite !== 'boolean' ||
+    typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt)) ||
+    typeof updatedAt !== 'string' || !Number.isFinite(Date.parse(updatedAt))) return false;
+
+  if (images.length ? !images.some(image => image.id === coverImageId) : coverImageId !== '') return false;
+  return Array.isArray(groups) && groups.every(group => isRecord(group) && nonEmptyString(group.id) &&
+    nonEmptyString(group.groupName) && Array.isArray(group.params) && group.params.every(isParam) && uniqueIds(group.params)) &&
+    uniqueIds(groups);
+}
+
+export async function importBackupJson(file: File): Promise<number> {
+  let backup: unknown;
+  try {
+    backup = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+  } catch {
+    throw new Error('无法读取备份，请选择有效的 JSON 文件。');
+  }
+  if (!isRecord(backup) || backup.version !== 1 || !Array.isArray(backup.memos)) {
+    throw new Error('备份格式或版本不受支持。');
+  }
+  if (!backup.memos.every(isMemo) || !uniqueIds(backup.memos)) {
+    throw new Error('备份中的备忘录不完整或含有重复记录。未导入数据。');
+  }
+
+  const db = await getDatabase();
+  const tx = db.transaction('memos', 'readwrite');
+  const candidates = await Promise.all(backup.memos.map(async memo => ({ memo, existing: await tx.store.get(memo.id) })));
+  const writes = candidates.filter(({ memo, existing }) => !existing || Date.parse(memo.updatedAt) >= Date.parse(existing.updatedAt));
+  await Promise.all([...writes.map(({ memo }) => tx.store.put(memo)), tx.done]);
+  return writes.length;
+}
