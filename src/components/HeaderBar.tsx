@@ -1,4 +1,4 @@
-import { Aperture, Archive, ChevronDown, Download, Moon, Plus, RotateCcw, Settings2, Sun, Trash2, Upload } from 'lucide-react';
+import { Archive, ChevronDown, Download, Moon, Plus, RotateCcw, SlidersHorizontal, Sun, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 export type Theme = 'dark' | 'light';
@@ -53,8 +53,9 @@ export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExpo
     <header className="site-header" data-scrolled={scrolled ? '' : undefined}>
       <div className="shell header-inner">
         <div className="brand">
-          <span className="brand-mark"><Aperture size={23} strokeWidth={1.7} /></span>
-          <span className="brand-wordmark">Color<span>Memo</span></span>
+          <span className="brand-mark" aria-hidden="true" />
+          <span className="brand-wordmark mixed-type" aria-label="ColorMemo">COLOR<em>Memo.</em></span>
+          <span className="brand-issue">ISSUE № 01 / 影像调色志</span>
         </div>
         <div className="header-actions">
           <details className="backup-menu" ref={dataMenu}>
@@ -69,13 +70,13 @@ export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExpo
             </div>
           </details>
           <button type="button" className="button button-quiet header-control" onClick={onSettings} aria-label={hasApiKey ? 'API 设置（已配置密钥）' : 'API 设置'} title={hasApiKey ? 'API 设置（已配置密钥）' : 'API 设置'}>
-            <Settings2 size={16} /><span>API 设置</span>{hasApiKey && <i className="api-dot" aria-hidden="true" />}
+            <SlidersHorizontal size={16} /><span>API 设置</span>{hasApiKey && <i className="api-dot" aria-hidden="true" />}
           </button>
-          <button type="button" className="icon-button theme-toggle" onClick={onTheme} aria-label={theme === 'dark' ? '切换到 Studio Light' : '切换到 Titanium Dark'} title={theme === 'dark' ? 'Studio Light · 纯净银白' : 'Titanium Dark · 深空钛黑'}>
+          <button type="button" className="icon-button theme-toggle" onClick={onTheme} aria-label={theme === 'dark' ? '切换到纸本模式' : '切换到暗房模式'} title={theme === 'dark' ? 'Editorial Paper · 纸本' : 'Velvet Darkroom · 暗房'}>
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={16} />}
           </button>
-          <button type="button" className="button button-primary new-memo" onClick={onNew}>
-            <Plus size={17} /><span>导入截图</span><kbd className="cta-kbd">Ctrl+V</kbd>
+          <button type="button" className="button button-primary new-memo" aria-label="贴入截图" onClick={onNew}>
+            <Plus size={17} /><span>贴入截图</span><kbd className="cta-kbd">Ctrl+V</kbd>
           </button>
         </div>
       </div>

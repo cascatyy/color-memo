@@ -29,7 +29,7 @@ export function FilterBar({ value, onChange, category, onCategory, search, onSea
   ];
 
   return (
-    <div className="gallery-filters bento-enter">
+    <div className="gallery-filters print-enter">
       <SlidingTabs label="风格分类" value={category} options={categories} onChange={onCategory} />
       <div className="filter-bar">
         <SlidingTabs label="软件与收藏筛选" value={value} options={options} onChange={onChange} />

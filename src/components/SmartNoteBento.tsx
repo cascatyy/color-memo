@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ImagePlus, Sparkles, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, ImagePlus, Scissors, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { parseSocialNote } from '../services/socialNoteParser';
 import { MAX_MEMO_IMAGES, type AISettings, type ExtractedMemo, type StoredImage } from '../types/memo';
@@ -75,7 +75,7 @@ export function SmartNoteBento({ settings, onSave }: {
     }
   }
 
-  return <section className="smart-bento bento-enter" aria-labelledby="smart-title" onPaste={event => {
+  return <section className="clipper-column print-enter" aria-labelledby="smart-title" onPaste={event => {
     const images = imageFilesFromClipboard(event.clipboardData);
     if (!images.length) return;
     event.stopPropagation();
@@ -98,41 +98,50 @@ export function SmartNoteBento({ settings, onSave }: {
     setDragging(false);
     addFiles([...event.dataTransfer.files]);
   }}>
-    <div className="smart-heading"><span className="smart-icon"><Sparkles size={19} /></span>
-      <div><h2 id="smart-title">小红书 / 抖音笔记</h2><p>从笔记里提取调色参数</p></div>
-    </div>
-    <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <div className={'note-input' + (dragging ? ' is-dragging' : '')}>
-        <textarea aria-label="笔记正文或分享链接" maxLength={20000} value={text} disabled={busy}
-          onChange={event => { setText(event.target.value); setError(''); }}
-          placeholder={'粘贴笔记正文、评论参数或分享链接\n也可以粘贴或拖入教程截图'} />
-        <div className="note-attachments">
-          <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={event => {
-            addFiles(Array.from(event.target.files ?? []));
-            event.target.value = '';
-          }} />
-          <button type="button" className="button attach-button" disabled={busy || files.length >= MAX_MEMO_IMAGES}
-            onClick={() => fileInput.current?.click()}><ImagePlus size={15} />添加截图{files.length > 0 && ' · ' + files.length}</button>
-          {files.map((file, index) =>
-            <button key={index} type="button" className="attachment-chip" title={file.name} disabled={busy}
-              aria-label={'移除截图 ' + (index + 1) + ' ' + file.name}
-              onClick={() => setFiles(previous => previous.filter((_, item) => item !== index))}><span>{file.name}</span><X size={12} /></button>)}
+    <p className="clipper-annotation">把小红书文案丢进来，秒拆配方归档！
+      <svg viewBox="0 0 52 31" aria-hidden="true"><path d="M49 3C38 21 26 25 6 23m8-8-9 8 12 5" /></svg>
+    </p>
+    <div className="recipe-ticket">
+      <div className="ticket-heading">
+        <p className="ticket-name" lang="en"><Scissors size={15} /> RECIPE CLIPPER <span aria-hidden="true">//</span></p>
+        <h2 id="smart-title">笔记拆解器</h2>
+        <span className="sort-stamp mono">AUTO-SORT</span>
+      </div>
+      <form onSubmit={event => { event.preventDefault(); void submit(); }}>
+        <div className={'note-input' + (dragging ? ' is-dragging' : '')}>
+          <label className="note-label mono" htmlFor="clipper-note">小红书 / 抖音笔记</label>
+          <textarea id="clipper-note" maxLength={20000} value={text} disabled={busy}
+            onChange={event => { setText(event.target.value); setError(''); }}
+            placeholder={'粘贴笔记正文、评论参数或分享链接\n也可以粘贴或拖入教程截图'} />
+          <div className="note-attachments">
+            <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={event => {
+              addFiles(Array.from(event.target.files ?? []));
+              event.target.value = '';
+            }} />
+            <button type="button" className="button attach-button" disabled={busy || files.length >= MAX_MEMO_IMAGES}
+              onClick={() => fileInput.current?.click()}><ImagePlus size={15} />添加截图{files.length > 0 && ' · ' + files.length}</button>
+            {files.map((file, index) =>
+              <button key={index} type="button" className="attachment-chip" title={file.name} disabled={busy}
+                aria-label={'移除截图 ' + (index + 1) + ' ' + file.name}
+                onClick={() => setFiles(previous => previous.filter((_, item) => item !== index))}><span>{file.name}</span><X size={12} /></button>)}
+          </div>
         </div>
-      </div>
-      <div className="sample-notes" role="group" aria-label="试试示例笔记">
-        {samples.map(sample => <button type="button" className="sample-chip" key={sample.label} disabled={busy}
-          onClick={() => { setText(sample.text); setError(''); }}>{sample.label}</button>)}
-      </div>
-      <div className="smart-submit">
-        <button type="submit" className="button button-primary" disabled={busy || (!text.trim() && !files.length)} aria-label="智能提取并自动归类">
-          <Sparkles size={16} />{busy ? '正在处理笔记…' : '智能提取并自动归类'}{!busy && <ArrowUpRight size={15} />}
-        </button>
-        {busy && <ol className="parse-stages" aria-label="解析进度">
-          {stages.map((label, index) => <li key={label} aria-current={stage === index ? 'step' : undefined}
-            data-done={stage > index ? '' : undefined}><i>{stage > index && <Check size={10} />}</i><span>{label}</span></li>)}
-        </ol>}
-      </div>
-      <p className="parse-error" role="status">{error || (busy ? <span className="sr-only">{stages[stage]}</span> : '')}</p>
-    </form>
+        <div className="sample-notes" role="group" aria-label="试试示例笔记">
+          <p className="eyebrow">示例笔记</p>
+          {samples.map(sample => <button type="button" className="sample-chip" key={sample.label} disabled={busy}
+            onClick={() => { setText(sample.text); setError(''); }}><span>{sample.label}</span><ArrowUpRight size={14} /></button>)}
+        </div>
+        <div className="smart-submit">
+          <button type="submit" className="button button-primary clipper-submit" disabled={busy || (!text.trim() && !files.length)}>
+            <Scissors size={17} />{busy ? '正在处理笔记…' : '拆解调色方案并归档'}{!busy && <ArrowRight size={18} />}
+          </button>
+          {busy && <ol className="parse-stages" aria-label="解析进度">
+            {stages.map((label, index) => <li key={label} aria-current={stage === index ? 'step' : undefined}
+              data-done={stage > index ? '' : undefined}><i>{stage > index && <Check size={10} />}</i><span>{label}</span></li>)}
+          </ol>}
+        </div>
+        <p className="parse-error" role="status">{error || (busy ? <span className="sr-only">{stages[stage]}</span> : '')}</p>
+      </form>
+    </div>
   </section>;
 }

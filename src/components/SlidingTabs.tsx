@@ -11,12 +11,12 @@ export function SlidingTabs<T extends string>({ label, value, options, onChange 
 
   useLayoutEffect(() => {
     const list = track.current;
-    const pill = indicator.current;
+    const stamp = indicator.current;
     const selected = list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-    if (!list || !pill || !selected) return;
+    if (!list || !stamp || !selected) return;
     const measure = () => {
-      pill.style.setProperty('--pill-x', selected.offsetLeft + 'px');
-      pill.style.setProperty('--pill-width', selected.offsetWidth + 'px');
+      stamp.style.setProperty('--stamp-x', selected.offsetLeft + 'px');
+      stamp.style.setProperty('--stamp-width', selected.offsetWidth + 'px');
       list.dataset.measured = '';
     };
     measure();

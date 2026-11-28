@@ -1,4 +1,4 @@
-import { ImagePlus, Images, LoaderCircle, Plus, Sparkles, Trash2, Upload, X, ZoomIn } from 'lucide-react';
+import { Aperture, ImagePlus, Images, LoaderCircle, Plus, Trash2, Upload, X, ZoomIn } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { SEED_MEMOS } from '../data/seedMemos';
 import { extractParamsFromImages, simulateSmartExtraction } from '../services/aiVision';
@@ -216,7 +216,7 @@ export function ImportEditDialog({ memo, pastedFiles, consumePastedFiles, settin
             </>}
             <UploadZone uploadRef={uploadRef} appendFiles={appendFiles} compact={Boolean(preview)} disabled={busy || images.length + processing >= MAX_MEMO_IMAGES} processing={processing} />
             <div className="extract-actions">
-              <button type="button" className="button button-primary" disabled={busy || !!processing || !images.length} onClick={() => void extract(false)}>{working === 'ai' ? <LoaderCircle className="spin" size={16} /> : <Sparkles size={16} />}{working === 'ai' ? '正在识别截图…' : 'AI 识别截图参数'}</button>
+              <button type="button" className="button button-primary" disabled={busy || !!processing || !images.length} onClick={() => void extract(false)}>{working === 'ai' ? <LoaderCircle className="spin" size={16} /> : <Aperture size={16} />}{working === 'ai' ? '正在识别截图…' : 'AI 识别截图参数'}</button>
               <button type="button" className="button button-quiet" disabled={busy || !!processing} onClick={() => void extract(true)}>{working === 'demo' ? <LoaderCircle className="spin" size={16} /> : <ImagePlus size={16} />}{working === 'demo' ? '正在生成演示…' : '演示识图效果'}</button>
               <p className="field-hint">可直接试用演示。实际识图使用 API 设置中的服务。</p>
             </div>

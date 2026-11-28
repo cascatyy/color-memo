@@ -1,10 +1,11 @@
-import { Aperture, ArrowUpRight, Check, CircleAlert, ImagePlus, LayoutGrid, List, Plus, SearchX, X } from 'lucide-react';
+import { Aperture, ArrowUpRight, Check, CircleAlert, Film, ImagePlus, LayoutGrid, List, Plus, SearchX, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { ApiSettingsDialog } from './components/ApiSettingsDialog';
 import { DialogShell } from './components/DialogShell';
 import { FilterBar, type CategoryFilter, type GalleryFilter } from './components/FilterBar';
 import { FollowAlongDialog } from './components/FollowAlongDialog';
 import { HeaderBar, type Theme } from './components/HeaderBar';
+import { HeroSplitStage } from './components/HeroSplitStage';
 import { ImportEditDialog } from './components/ImportEditDialog';
 import { MemoCard } from './components/MemoCard';
 import { SlidingTabs } from './components/SlidingTabs';
@@ -37,8 +38,8 @@ function matches(memo: ColorMemo, terms: string[]) {
 interface Workbench { memo?: ColorMemo; pastedFiles: File[] }
 interface Notice { text: string; error: boolean; id: number; memo?: ColorMemo }
 const densityOptions = [
-  { id: 'comfortable', label: <><LayoutGrid size={15} /><span>大图</span></>, title: '舒适大图视图' },
-  { id: 'compact', label: <><List size={16} /><span>紧凑</span></>, title: '紧凑视图' },
+  { id: 'comfortable', label: <><LayoutGrid size={15} /><span>画报特辑</span></>, title: '画报特辑' },
+  { id: 'compact', label: <><List size={16} /><span>紧凑底片</span></>, title: '紧凑底片' },
 ] as const;
 const formatCount = (value: number) => String(value).padStart(2, '0');
 
@@ -246,14 +247,20 @@ export default function App() {
 
     <main className="shell main-shell">
       <div className="hero-grid">
-        <section className="archive-hero bento-enter" aria-labelledby="archive-title">
+        <section className="archive-hero print-enter" aria-labelledby="archive-title">
           <div className="hero-copy">
-            <h1 id="archive-title">调色备忘录</h1>
-            <p className="hero-description">复制小红书笔记或粘贴教程截图，<br className="hero-break" />自动提炼参数并智能归类。</p>
-            <button type="button" className="button hero-upload" onClick={openNew}><ImagePlus size={16} />导入教程截图<ArrowUpRight size={15} /></button>
+            <p className="eyebrow issue-kicker"><span>№ 01</span><span>EDITORIAL COLOR ARCHIVE &amp; RECIPE CLIPPER</span></p>
+            <h1 id="archive-title" className="hero-headline mixed-type">
+              <span className="hero-line"><span className="serif-light">把散落的</span> <strong className="serif-black highlight-brush">光影配方
+                <svg viewBox="0 0 240 17" preserveAspectRatio="none" aria-hidden="true">
+                  <path pathLength="1" d="M3 13C56 5 145 0 236 5M54 14c46-5 109-9 161-6" />
+                </svg>
+              </strong></span>
+              <span className="hero-line hero-line-sub"><em className="en-italic" lang="en">Pinned as</em> <span className="serif-bold">一册私人暗房画报。</span></span>
+            </h1>
           </div>
-          <img className="hero-photo" src="/samples/kamakura-daylight.jpg" alt="" fetchPriority="high" />
-          <dl className="archive-stats bento-enter" aria-label="图库统计" style={{ '--stagger': 2 } as CSSProperties}>
+          <HeroSplitStage />
+          <dl className="archive-stats print-enter" aria-label="图库统计" style={{ '--stagger': 2 } as CSSProperties}>
             {stats.map(([label, value]) => <div className="stat" key={label}><dt>{label}</dt><dd><AnimatedCount value={value} /></dd></div>)}
           </dl>
         </section>
@@ -262,7 +269,10 @@ export default function App() {
 
       <section className="contact-sheet" aria-labelledby="contact-title">
         <div className="sheet-heading">
-          <div><h2 id="contact-title">配方图库</h2><span className="result-count" aria-live="polite">{visible.length} <span>条配方</span></span></div>
+          <div className="sheet-title-lockup mixed-type">
+            <div className="sheet-title-line"><h2 id="contact-title">精选印相集</h2><span className="result-count" aria-live="polite"><Film size={14} />{formatCount(visible.length)} 条配方</span></div>
+            <p lang="en">Curated Contact Prints</p>
+          </div>
           <SlidingTabs label="视图密度" value={density} options={densityOptions} onChange={next => {
             if (next !== density) runWithViewTransition(() => setDensity(next));
           }} />
@@ -278,7 +288,7 @@ export default function App() {
           {loaded && !loadFailed && (isFiltered ? <button type="button" className="button button-quiet" onClick={() => {
             setSearch(''); runWithViewTransition(() => { setQuery(''); setFilter('all'); setCategory('all'); }, searchRef.current);
           }}>清除筛选</button> : <button type="button" className="button button-primary" onClick={openNew}><Plus size={16} />新建备忘录</button>)}
-        </div> : <div className="memo-grid" data-density={density} data-entering={enteringGallery ? '' : undefined}>
+        </div> : <div className="memo-grid" data-density={density} data-featured={visible.length >= 3 ? '' : undefined} data-entering={enteringGallery ? '' : undefined}>
           {visible.map((memo, index) => <MemoCard key={memo.id} memo={memo} index={index} onOpen={() => setDetail(memo)} onCopy={() => void copyRecipe(memo)}
             onFavorite={() => void favorite(memo.id)} pending={pendingFavorites.has(memo.id)} />)}
         </div>}
