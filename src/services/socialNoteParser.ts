@@ -242,7 +242,7 @@ function mergeGroups(primary: ColorParamGroup[], extra: ColorParamGroup[]): Colo
 }
 
 export function createPaletteCover(category: ExtractedMemo['category']): StoredImage | undefined {
-  const { label, palette } = STYLE_CATEGORY_META[category];
+  const { label, palette, swatches } = STYLE_CATEGORY_META[category];
   const canvas = document.createElement('canvas');
   const width = canvas.width = 960;
   const height = canvas.height = 640;
@@ -252,8 +252,8 @@ export function createPaletteCover(category: ExtractedMemo['category']): StoredI
   palette.forEach((color, index) => base.addColorStop(index / 2, color));
   context.fillStyle = base;
   context.fillRect(0, 0, width, height);
-  const light = context.createRadialGradient(265, 140, 0, 265, 140, 560);
-  light.addColorStop(0, '#ffffffa6');
+  const light = context.createRadialGradient(width * 0.36, height * 0.28, 0, width * 0.36, height * 0.28, 540);
+  light.addColorStop(0, '#ffffffa8');
   light.addColorStop(1, '#ffffff00');
   context.fillStyle = light;
   context.fillRect(0, 0, width, height);
@@ -261,14 +261,23 @@ export function createPaletteCover(category: ExtractedMemo['category']): StoredI
     context.fillStyle = i % 2 ? '#ffffff1c' : '#34303910';
     context.fillRect(Math.random() * width, Math.random() * height, 1.5, 1.5);
   }
-  context.fillStyle = '#35343a';
-  context.font = '600 45px "Noto Sans SC", "Microsoft YaHei", sans-serif';
-  context.fillText(label, 62, 534);
-  palette.forEach((color, index) => {
+  context.fillStyle = 'rgba(255, 253, 249, 0.88)';
+  context.fillRect(width / 2 - 170, height / 2 - 76, 340, 152);
+  context.strokeStyle = 'rgba(20, 19, 17, 0.78)';
+  context.lineWidth = 2;
+  context.strokeRect(width / 2 - 170, height / 2 - 76, 340, 152);
+  context.textAlign = 'center';
+  context.fillStyle = '#5C5852';
+  context.font = '600 15px "JetBrains Mono", monospace';
+  context.fillText('ARCHIVE SWATCH CARD', width / 2, height / 2 - 36);
+  context.fillStyle = '#141311';
+  context.font = '700 40px "Noto Serif SC", "Songti SC", "Microsoft YaHei", serif';
+  context.fillText(label, width / 2, height / 2 + 14);
+  swatches.forEach((color, index) => {
     context.fillStyle = color;
-    context.fillRect(64 + index * 53, 561, 44, 10);
+    context.fillRect(width / 2 - 118 + index * 48, height / 2 + 38, 44, 12);
   });
-  return { id: crypto.randomUUID(), dataUrl: canvas.toDataURL('image/jpeg', 0.86), name: label + ' · 调色封面', width, height, kind: 'palette' };
+  return { id: crypto.randomUUID(), dataUrl: canvas.toDataURL('image/jpeg', 0.88), name: label + ' · 调色封面', width, height, kind: 'palette' };
 }
 
 export async function parseSocialNote(text: string, files: File[], settings: AISettings,
