@@ -1,0 +1,49 @@
+Read `CODEX_SPEC.md` and `AGENTS.md` carefully and implement the complete V1.0 **ColorMemo (暗房调色备忘录)** web application in `src/`.
+
+Specifically, create clean, modular, production-grade TypeScript + React + modern CSS files:
+
+1. `src/types/memo.ts`:
+   - All types from `CODEX_SPEC.md` (`SourceApp`, `ColorParamItem`, `ColorParamGroup`, `StoredImage`, `ColorMemo`, `AIProviderType`, `AISettings`).
+   - Metadata helper maps: `SOURCE_APP_META` (label, shortCode, accent badge color, common parameter templates per app: `iphone`, `lightroom`, `xingtu`, `fujifilm`, `ps_acr`, `other`) and `AI_PROVIDER_PRESETS` (`dashscope`, `gemini`, `siliconflow`, `openai`, `custom`).
+
+2. `src/utils/webPlatform.ts`:
+   - Strictly implement ALL 5 modern web platform patterns & fallbacks required in `CODEX_SPEC.md` Section 3:
+     - `openModalDialog(dialog)` & `closeTopLayer(dialog)` (using `canTransitionDisplay()` runtime probe + `data-closing` & `getAnimations({ subtree: true })` fallback when `!(CSS.supports('overlay', 'auto') && canTransitionDisplay())`, plus resetting `dialog.returnValue = ''`).
+     - `attachDialogBehaviors(dialog, options)` (attaches `cancel` listener routing through `closeTopLayer`, and when `closedby="any"` is used and `!('closedBy' in HTMLDialogElement.prototype)`, attaches the `pointerdown` + `pointerup` bounding-rect outside click fallback).
+     - `runWithViewTransition(fn, focusTarget?)` with graceful fallback when `!document.startViewTransition`.
+     - `compressImageFile(file, maxEdge = 1600, quality = 0.86)` returning `Promise<StoredImage>`.
+     - `analyzeParamValue(value)` returning `{ polarity: 'positive' | 'negative' | 'neutral', magnitude: number }` (0..100 clamped scale for subtle visual center-zero bars; e.g. `-0.45` with decimal <= 5 scales appropriately like LR exposure `* 20`, integers `-100..+100` map directly).
+
+3. `src/data/seedMemos.ts`:
+   - 4 rich, authentic pre-loaded editorial presets referencing `/samples/kamakura-daylight.jpg` (`FRM 01A`, `iphone`, "镰仓海风 · 清透日系冷白皮"), `/samples/golden-cafe.jpg` (`FRM 02A`, `lightroom`, "落日琥珀 · Portra 400 咖啡馆暖光"), `/samples/misty-cedar.jpg` (`FRM 03A`, `xingtu`, "京都雨林 · 森系哑光暗调绿"), and `/samples/tokyo-neon.jpg` (`FRM 04A`, `fujifilm`, "新宿雨夜 · 赛博蓝紫胶片配方"). Give each 2–3 realistic groups (`光效`, `颜色`, `HSL / 混色器` or `胶片配方`) with 8–12 authentic parameters and helpful shooting/grading notes!
+
+4. `src/services/db.ts`:
+   - `IndexedDB` wrapper using `idb` (`colormemo-db`, version 1, objectStore `memos`).
+   - Seeds the 4 `SEED_MEMOS` on initial empty launch (unless user explicitly cleared all, tracked via flag, with a helper `restoreSeedMemos()`).
+   - `getAllMemos()`, `saveMemo(memo)`, `deleteMemo(id)`, `toggleFavorite(id)`.
+   - `exportBackupJson()`: exports a `.json` backup file (converting any `/samples/...` image URLs to data URLs if fetchable, or preserving them cleanly, with version + timestamp).
+   - `importBackupJson(file)`: validates and merges/imports memos from a `.json` backup file, returning imported count.
+
+5. `src/services/aiVision.ts`:
+   - Load/save `AISettings` in `localStorage` (`colormemo-ai-settings`), defaulting to `dashscope` preset (`https://dashscope.aliyuncs.com/compatible-mode/v1`, model `qwen-vl-max`, empty apiKey).
+   - `extractParamsFromImages(images: StoredImage[], settings: AISettings)`: supports both `openai_compatible` (`/chat/completions` with `image_url` array) and `gemini` (`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}` with `inline_data` parts and `responseMimeType: 'application/json'`).
+   - Detailed Chinese prompt recognizing iPhone Photos icon sliders (曝光, 鲜明度, 高光, 阴影, 对比度, 亮度, 黑点, 饱和度, 自然饱和度, 色温, 色调, 锐度, 清晰度), Lightroom sliders + 8-color HSL, Xingtu (光感, 结构, HSL, 滤镜), and Fujifilm recipes, returning `{ title, sourceApp, tags, coverImageIndex, groups, note }`.
+   - `testAIConnection(settings)`: sends a minimal text prompt to verify endpoint + key + model.
+   - `simulateSmartExtraction(images: StoredImage[])`: analyzes the first image's average RGB warmth/luminance via `<canvas>` and returns a realistic extracted parameter structure after ~700ms so users can test the full import & calibration UX even before entering an API key!
+
+6. `src/styles/index.css`:
+   - Complete *Leica Darkroom × Editorial Film Contact Sheet* styling matching `CODEX_SPEC.md` Sections 2 & 3.
+   - Refined grain/ambient radial backdrop, crisp 1px hairlines, film sprocket frame headers, polarity-coded badges (warm amber `+` vs cool cyan `-`), container-query `<article class="memo-card">` with stretched `.card-primary-trigger::after` and `z-index: 1` secondary buttons, native `<dialog>` `@starting-style` + separate `transition-behavior: allow-discrete` + `overscroll-behavior: contain` rules, `light-dark()` + `data-theme` support, `scrollbar-color` (contrast >= 3:1, `scrollbar-width: auto`, never transitioned), `:user-invalid`, `resize: vertical` on `<textarea>`, and mobile-responsive layouts down to 360px width!
+
+7. `src/components/`:
+   - `HeaderBar.tsx`
+   - `FilterBar.tsx`
+   - `MemoCard.tsx`
+   - `FollowAlongDialog.tsx` (修图跟调模式 with tap-to-check progress bar, center-zero micro-bars, screenshot zoom lightbox/switcher, one-click formatted copy, edit & delete)
+   - `ImportEditDialog.tsx` (Left: multi-image dropzone/paste/upload, thumbnail strip with "设为封面" selector, zoomable preview, "✨ AI 识别截图参数" & "🧪 演示识图效果" buttons; Right: title, sourceApp selector, "一键填入常用参数项" template helper, tag editor, dynamic group & key/value row editor with instant polarity pills, notes textarea)
+   - `ApiSettingsDialog.tsx` (Provider preset tabs/pills, Base URL, API Key with show/hide eye button, Model input, "测试连接" button + status feedback)
+
+8. `src/App.tsx` & `src/main.tsx`:
+   - Wire everything cleanly, including global `window` `paste` event (pasting image screenshots anywhere on the page opens `ImportEditDialog` with those screenshots ready!), `/` keyboard shortcut to focus search, backup import/export actions, theme persistence (`dark` default / `light`), and subtle toast notifications.
+
+Finally, run `pnpm run build` and fix any TypeScript or build issues until `pnpm run build` succeeds cleanly with exit code 0.
