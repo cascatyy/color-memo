@@ -1,18 +1,10 @@
-import { Aperture, Check, Clipboard, Pencil, RotateCcw, Trash2, ZoomIn } from 'lucide-react';
+import { Aperture, ArrowUpRight, Check, Clipboard, Pencil, RotateCcw, Trash2, ZoomIn } from 'lucide-react';
 import { useRef, useState, type CSSProperties } from 'react';
-import { SOURCE_APP_META, type ColorMemo } from '../types/memo';
-import { analyzeParamValue } from '../utils/webPlatform';
+import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo } from '../types/memo';
+import { analyzeParamValue, formatMemo } from '../utils/webPlatform';
 import { DialogShell } from './DialogShell';
 import { ImageLightbox } from './ImageLightbox';
 import { ParamBadge } from './ParamBadge';
-
-function formatMemo(memo: ColorMemo): string {
-  return [memo.title, SOURCE_APP_META[memo.sourceApp].label, memo.tags.map(tag => `#${tag}`).join(' '),
-    ...memo.groups.map(group => [group.groupName, ...group.params.map(param =>
-      `${param.key}：${param.value}${param.hint ? `（${param.hint}）` : ''}`)].join('\n')),
-    memo.note ? `备注\n${memo.note}` : '',
-  ].filter(Boolean).join('\n\n');
-}
 
 export function FollowAlongDialog({ memo, onClose, onEdit, onDelete, notify }: {
   memo: ColorMemo;
@@ -31,6 +23,7 @@ export function FollowAlongDialog({ memo, onClose, onEdit, onDelete, notify }: {
   const editAfterClose = useRef(false);
   const image = memo.images[imageIndex];
   const total = memo.groups.reduce((sum, group) => sum + group.params.length, 0);
+  const percent = total ? Math.round(checked.size / total * 100) : 0;
 
   function toggleParam(id: string) {
     setChecked(previous => {
@@ -47,6 +40,7 @@ export function FollowAlongDialog({ memo, onClose, onEdit, onDelete, notify }: {
       setCopied(true);
       notify('已复制调色配方');
     } catch {
+      setCopied(false);
       notify('无法访问剪贴板，请检查浏览器权限。', true);
     }
   }
@@ -74,24 +68,25 @@ export function FollowAlongDialog({ memo, onClose, onEdit, onDelete, notify }: {
             {memo.images.length > 1 && <div className="thumbnail-strip" aria-label="参考图片列表">
               {memo.images.map((item, index) => <button type="button" className="thumbnail" key={item.id} aria-label={`查看第 ${index + 1} 张图片`} aria-pressed={index === imageIndex} onClick={() => setImageIndex(index)}><img src={item.dataUrl} alt="" /></button>)}
             </div>}
-            <div className="reference-meta"><strong>{SOURCE_APP_META[memo.sourceApp].label}</strong><div className="card-tags">{memo.tags.map(tag => <span key={tag}>{tag}</span>)}</div></div>
+            <div className="reference-meta"><strong>{SOURCE_APP_META[memo.sourceApp].label}</strong><div className="card-tags"><span className="card-category">{STYLE_CATEGORY_META[memo.category].label}</span>{memo.tags.filter(tag => tag !== STYLE_CATEGORY_META[memo.category].label).map(tag => <span key={tag}>{tag}</span>)}</div>
+              {memo.sourceUrl && <a className="source-link" href={memo.sourceUrl} target="_blank" rel="noreferrer">查看原笔记 <ArrowUpRight size={14} /></a>}
+            </div>
             {memo.note && <section className="memo-note"><h2>拍摄与调色笔记</h2><p>{memo.note}</p></section>}
           </aside>
           <div className="follow-params">
             <div className="progress-box">
-              <div>
-                <strong>跟调进度</strong>
-                <div className="progress-meta">
-                  {checked.size > 0 && (
-                    <button type="button" className="reset-checks" onClick={() => setChecked(new Set())}>
-                      <RotateCcw size={12} />重置打勾
-                    </button>
-                  )}
-                  <span aria-live="polite">已调 <b>{checked.size} / {total}</b> 项</span>
-                </div>
+              <div className="progress-ring" role="progressbar" aria-label="跟调进度" aria-valuenow={percent}
+                aria-valuetext={`已调 ${checked.size} / ${total} 项`}>
+                <svg viewBox="0 0 64 64" aria-hidden="true">
+                  <circle className="ring-track" cx="32" cy="32" r="27" />
+                  <circle className="ring-fill" cx="32" cy="32" r="27" pathLength="100" style={{ strokeDashoffset: 100 - percent }} />
+                </svg>
+                <b aria-hidden="true">{percent}%</b>
               </div>
-              <progress max={total || 1} value={checked.size} aria-label="跟调进度" />
-              {total > 0 && <small>点选参数行标记已完成调整，调下一张图时可一键重置。</small>}
+              <div className="progress-meta"><strong>跟调进度</strong><span aria-live="polite">已调 <b>{checked.size} / {total}</b> 项</span></div>
+              <button type="button" className="reset-checks" disabled={!checked.size} onClick={() => setChecked(new Set())}>
+                <RotateCcw size={13} />重置打勾
+              </button>
             </div>
             {!total && <p className="muted">还没有参数。可在编辑中添加。</p>}
             {memo.groups.map(group => <section className="follow-group" key={group.id}>
@@ -101,7 +96,7 @@ export function FollowAlongDialog({ memo, onClose, onEdit, onDelete, notify }: {
                 const complete = checked.has(id);
                 const { polarity, magnitude } = analyzeParamValue(param.value);
                 return <button type="button" className="follow-row" key={param.id} aria-pressed={complete} onClick={() => toggleParam(id)}>
-                  <span className="row-check" aria-hidden="true">{complete && <Check size={13} />}</span>
+                  <span className="row-check" aria-hidden="true">{complete && <svg viewBox="0 0 16 16" width="13" height="13"><path d="m3 8 3 3 7-7" pathLength="1" /></svg>}</span>
                   <span className="follow-param-name">{param.key}{param.hint && <small>{param.hint}</small>}</span>
                   <span className={`micro-bar ${polarity}`} aria-hidden="true" style={{ '--magnitude': `${magnitude / 2}%` } as CSSProperties}><i /></span>
                   <ParamBadge value={param.value} />

@@ -1,11 +1,17 @@
 import { openDB, type DBSchema } from 'idb';
 import { SEED_MEMOS } from '../data/seedMemos';
-import { isSourceApp, MAX_MEMO_IMAGES, type ColorMemo, type StoredImage } from '../types/memo';
+import { inferStyleCategory, isSourceApp, isStyleCategory, MAX_MEMO_IMAGES, type ColorMemo, type StoredImage } from '../types/memo';
 import { blobToDataUrl } from '../utils/webPlatform';
 
+type StoredMemo = Omit<ColorMemo, 'category'> & { category?: ColorMemo['category'] };
+
+function normalizeMemo(memo: StoredMemo): ColorMemo {
+  return { ...memo, category: isStyleCategory(memo.category) ? memo.category : inferStyleCategory(memo) };
+}
+
 interface ColorMemoDB extends DBSchema {
-  memos: { key: string; value: ColorMemo };
-  meta: { key: 'gallery-initialized'; value: true };
+  memos: { key: string; value: StoredMemo };
+  meta: { key: 'gallery-initialized' | 'last-frame-number'; value: true | number };
 }
 
 function addSeedMemos(store: { add(memo: ColorMemo): Promise<string> }, existingIds: string[]) {
@@ -55,12 +61,33 @@ function getDatabase() {
 export async function getAllMemos(): Promise<ColorMemo[]> {
   const db = await getDatabase();
   const memos = await db.getAll('memos');
-  return memos.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.frameCode.localeCompare(b.frameCode));
+  return memos.map(normalizeMemo).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.frameCode.localeCompare(b.frameCode));
 }
 
-export async function saveMemo(memo: ColorMemo): Promise<void> {
+function frameNumber(code: string): number {
+  const number = Number(code.match(/^FRM (\d+)[A-Z]$/)?.[1]);
+  return Number.isSafeInteger(number) && number < 1_000_000_000 ? number : 0;
+}
+const formatFrame = (value: number) => `FRM ${String(value).padStart(2, '0')}A`;
+const highestFrame = (memos: readonly Pick<ColorMemo, 'frameCode'>[], start = 4) =>
+  memos.reduce((highest, memo) => Math.max(highest, frameNumber(memo.frameCode)), start);
+
+export async function saveMemo(memo: ColorMemo): Promise<ColorMemo> {
   const db = await getDatabase();
-  await db.put('memos', memo);
+  const tx = db.transaction(['memos', 'meta'], 'readwrite');
+  const store = tx.objectStore('memos');
+  const meta = tx.objectStore('meta');
+  const existing = await store.get(memo.id);
+  if (existing) {
+    const saved = { ...memo, frameCode: existing.frameCode, favorite: existing.favorite };
+    await Promise.all([store.put(saved), tx.done]);
+    return saved;
+  }
+  const last = await meta.get('last-frame-number');
+  const number = (typeof last === 'number' ? last : highestFrame(await store.getAll())) + 1;
+  const saved = { ...memo, frameCode: formatFrame(number) };
+  await Promise.all([store.put(saved), meta.put(number, 'last-frame-number'), tx.done]);
+  return saved;
 }
 
 export async function deleteMemo(id: string): Promise<void> {
@@ -76,7 +103,7 @@ export async function toggleFavorite(id: string): Promise<ColorMemo | undefined>
     await tx.done;
     return undefined;
   }
-  const updated = { ...memo, favorite: !memo.favorite, updatedAt: new Date().toISOString() };
+  const updated = { ...normalizeMemo(memo), favorite: !memo.favorite, updatedAt: new Date().toISOString() };
   await Promise.all([tx.store.put(updated), tx.done]);
   return updated;
 }
@@ -84,7 +111,8 @@ export async function toggleFavorite(id: string): Promise<ColorMemo | undefined>
 export async function clearAllMemos(): Promise<void> {
   const db = await getDatabase();
   const tx = db.transaction(['memos', 'meta'], 'readwrite');
-  await Promise.all([tx.objectStore('memos').clear(), tx.objectStore('meta').put(true, 'gallery-initialized'), tx.done]);
+  const meta = tx.objectStore('meta');
+  await Promise.all([tx.objectStore('memos').clear(), meta.put(true, 'gallery-initialized'), meta.delete('last-frame-number'), tx.done]);
 }
 
 export async function restoreSeedMemos(): Promise<number> {
@@ -136,7 +164,7 @@ function validDimension(value: unknown): boolean {
 function isImage(value: unknown): value is StoredImage {
   return isRecord(value) && nonEmptyString(value.id) && nonEmptyString(value.name) &&
     typeof value.dataUrl === 'string' && (sampleUrl.test(value.dataUrl) || imageDataUrl.test(value.dataUrl)) &&
-    validDimension(value.width) && validDimension(value.height);
+    validDimension(value.width) && validDimension(value.height) && (value.kind === undefined || value.kind === 'palette');
 }
 
 function isParam(value: unknown): boolean {
@@ -148,7 +176,7 @@ function uniqueIds(values: { id: string }[]): boolean {
   return new Set(values.map(value => value.id)).size === values.length;
 }
 
-function isMemo(value: unknown): value is ColorMemo {
+function isMemo(value: unknown): value is StoredMemo {
   if (!isRecord(value)) return false;
   const { id, frameCode, title, sourceApp, tags, coverImageId, images, groups, note, favorite, createdAt, updatedAt } = value;
   if (!nonEmptyString(id) || !nonEmptyString(frameCode) || !nonEmptyString(title) || !isSourceApp(sourceApp) ||
@@ -159,6 +187,9 @@ function isMemo(value: unknown): value is ColorMemo {
     typeof updatedAt !== 'string' || !Number.isFinite(Date.parse(updatedAt))) return false;
 
   if (images.length ? !images.some(image => image.id === coverImageId) : coverImageId !== '') return false;
+  if (value.category !== undefined && !isStyleCategory(value.category)) return false;
+  if (value.sourceUrl !== undefined && (typeof value.sourceUrl !== 'string' || !URL.canParse(value.sourceUrl) ||
+    !['http:', 'https:'].includes(new URL(value.sourceUrl).protocol))) return false;
   return Array.isArray(groups) && groups.every(group => isRecord(group) && nonEmptyString(group.id) &&
     nonEmptyString(group.groupName) && Array.isArray(group.params) && group.params.every(isParam) && uniqueIds(group.params)) &&
     uniqueIds(groups);
@@ -179,9 +210,14 @@ export async function importBackupJson(file: File): Promise<number> {
   }
 
   const db = await getDatabase();
-  const tx = db.transaction('memos', 'readwrite');
-  const candidates = await Promise.all(backup.memos.map(async memo => ({ memo, existing: await tx.store.get(memo.id) })));
+  const tx = db.transaction(['memos', 'meta'], 'readwrite');
+  const store = tx.objectStore('memos');
+  const meta = tx.objectStore('meta');
+  const candidates = await Promise.all(backup.memos.map(async memo => ({ memo, existing: await store.get(memo.id) })));
   const writes = candidates.filter(({ memo, existing }) => !existing || Date.parse(memo.updatedAt) >= Date.parse(existing.updatedAt));
-  await Promise.all([...writes.map(({ memo }) => tx.store.put(memo)), tx.done]);
+  const pending = writes.map(({ memo }) => store.put(normalizeMemo(memo)));
+  const last = await meta.get('last-frame-number');
+  if (typeof last === 'number' && writes.length) pending.push(meta.put(highestFrame(writes.map(({ memo }) => memo), last), 'last-frame-number'));
+  await Promise.all([...pending, tx.done]);
   return writes.length;
 }

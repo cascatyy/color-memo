@@ -1,22 +1,24 @@
-import { Aperture, ArrowUpRight, CheckCircle2, CircleAlert, Film, ImagePlus, Plus, SearchX, Star, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Aperture, ArrowUpRight, Check, CircleAlert, ImagePlus, LayoutGrid, List, Plus, SearchX, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { ApiSettingsDialog } from './components/ApiSettingsDialog';
 import { DialogShell } from './components/DialogShell';
-import { FilterBar, type GalleryFilter } from './components/FilterBar';
+import { FilterBar, type CategoryFilter, type GalleryFilter } from './components/FilterBar';
 import { FollowAlongDialog } from './components/FollowAlongDialog';
 import { HeaderBar, type Theme } from './components/HeaderBar';
 import { ImportEditDialog } from './components/ImportEditDialog';
 import { MemoCard } from './components/MemoCard';
+import { SlidingTabs } from './components/SlidingTabs';
+import { SmartNoteBento } from './components/SmartNoteBento';
 import { loadAISettings, saveAISettings } from './services/aiVision';
 import { clearAllMemos, deleteMemo, exportBackupJson, getAllMemos, importBackupJson, restoreSeedMemos, saveMemo, toggleFavorite } from './services/db';
-import { SOURCE_APP_META, type ColorMemo } from './types/memo';
-import { runWithViewTransition } from './utils/webPlatform';
+import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo, type ExtractedMemo, type StoredImage } from './types/memo';
+import { formatMemo, imageFilesFromClipboard, runWithViewTransition } from './utils/webPlatform';
 
 const THEME_KEY = 'colormemo-theme';
 
 function loadTheme(): Theme {
-  try { return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'; }
-  catch { return 'dark'; }
+  try { return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'; }
+  catch { return 'light'; }
 }
 
 function applyTheme(theme: Theme) {
@@ -24,28 +26,57 @@ function applyTheme(theme: Theme) {
   document.documentElement.style.colorScheme = theme;
 }
 
-function nextFrameCode(memos: ColorMemo[]) {
-  const last = memos.reduce((highest, memo) => Math.max(highest, Number(memo.frameCode.match(/^FRM (\d+)[A-Z]$/)?.[1]) || 0), 4);
-  return `FRM ${String(last + 1).padStart(2, '0')}A`;
-}
-
 function matches(memo: ColorMemo, terms: string[]) {
   if (!terms.length) return true;
-  const searchable = [memo.title, memo.frameCode, memo.note, SOURCE_APP_META[memo.sourceApp].label,
+  const searchable = [memo.title, memo.frameCode, memo.note, SOURCE_APP_META[memo.sourceApp].label, STYLE_CATEGORY_META[memo.category].label,
     ...memo.tags, ...memo.groups.flatMap(group => [group.groupName, ...group.params.flatMap(param => [param.key, param.value])]),
   ].join(' ').toLowerCase();
   return terms.every(term => searchable.includes(term));
 }
 
 interface Workbench { memo?: ColorMemo; pastedFiles: File[] }
+interface Notice { text: string; error: boolean; id: number; memo?: ColorMemo }
+const densityOptions = [
+  { id: 'comfortable', label: <><LayoutGrid size={15} /><span>大图</span></>, title: '舒适大图视图' },
+  { id: 'compact', label: <><List size={16} /><span>紧凑</span></>, title: '紧凑视图' },
+] as const;
+const formatCount = (value: number) => String(value).padStart(2, '0');
+
+function AnimatedCount({ value }: { value: number }) {
+  const number = useRef<HTMLElement>(null);
+  const shown = useRef(0);
+  useLayoutEffect(() => {
+    const element = number.current;
+    if (!element) return;
+    const from = shown.current;
+    const show = (count: number) => { shown.current = count; element.textContent = formatCount(count); };
+    if (from === value || !matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      show(value);
+      return;
+    }
+    const started = performance.now();
+    let frame: number;
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - started) / 420);
+      show(Math.round(from + (value - from) * (1 - (1 - progress) ** 3)));
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <><strong ref={number} aria-hidden="true" /><span className="sr-only">{value}</span></>;
+}
 
 export default function App() {
   const [memos, setMemos] = useState<ColorMemo[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [enteringGallery, setEnteringGallery] = useState(true);
   const [theme, setTheme] = useState(loadTheme);
   const [settings, setSettings] = useState(loadAISettings);
   const [filter, setFilter] = useState<GalleryFilter>('all');
+  const [category, setCategory] = useState<CategoryFilter>('all');
+  const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [detail, setDetail] = useState<ColorMemo>();
@@ -54,7 +85,9 @@ export default function App() {
   const [clearOpen, setClearOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pendingFavorites, setPendingFavorites] = useState<Set<string>>(() => new Set());
-  const [toast, setToast] = useState<{ text: string; error: boolean; id: number }>();
+  const [toast, setToast] = useState<Notice>();
+  const [closingToast, setClosingToast] = useState<number>();
+  const [holdToast, setHoldToast] = useState(false);
   const toastIndex = useRef(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
@@ -74,10 +107,17 @@ export default function App() {
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => {
-    if (!toast) return;
-    const timeout = setTimeout(() => setToast(undefined), 3800);
+    if (!loaded || !enteringGallery) return;
+    const timeout = setTimeout(() => setEnteringGallery(false), 1000);
     return () => clearTimeout(timeout);
-  }, [toast]);
+  }, [loaded, enteringGallery]);
+  useEffect(() => {
+    if (!toast || (holdToast && closingToast !== toast.id)) return;
+    const timeout = closingToast === toast.id
+      ? setTimeout(() => setToast(current => current?.id === toast.id ? undefined : current), 280)
+      : setTimeout(() => setClosingToast(toast.id), toast.memo ? 9000 : 3600);
+    return () => clearTimeout(timeout);
+  }, [toast, holdToast, closingToast]);
 
   useEffect(() => {
     if (search === query) return;
@@ -88,12 +128,8 @@ export default function App() {
   useEffect(() => {
     const paste = (event: ClipboardEvent) => {
       const clipboard = event.clipboardData;
-      if (!clipboard) return;
-      const fromItems = Array.from(clipboard.items).flatMap(item => {
-        const file = item.kind === 'file' && item.type.startsWith('image/') ? item.getAsFile() : null;
-        return file ? [file] : [];
-      });
-      const files = fromItems.length ? fromItems : Array.from(clipboard.files).filter(file => file.type.startsWith('image/'));
+      if (event.defaultPrevented || !clipboard) return;
+      const files = imageFilesFromClipboard(clipboard);
       if (!files.length) return;
       event.preventDefault();
       setWorkbench(previous => ({ ...previous, pastedFiles: [...(previous?.pastedFiles ?? []), ...files] }));
@@ -115,13 +151,40 @@ export default function App() {
   }, []);
 
   function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
     runWithViewTransition(() => {
-      const next = theme === 'dark' ? 'light' : 'dark';
       applyTheme(next);
       setTheme(next);
       try { localStorage.setItem(THEME_KEY, next); }
       catch { notify('浏览器无法保存主题偏好。', true); }
+    }, null, true);
+  }
+
+  async function saveSocialMemo(result: ExtractedMemo & { images: StoredImage[] }) {
+    const { coverImageIndex, ...data } = result;
+    const now = new Date().toISOString();
+    const memo = await saveMemo({
+      ...data, id: crypto.randomUUID(), frameCode: '',
+      coverImageId: data.images[coverImageIndex]?.id ?? data.images[0]?.id ?? '',
+      favorite: false, createdAt: now, updatedAt: now,
     });
+    const count = memo.groups.reduce((total, group) => total + group.params.length, 0);
+    runWithViewTransition(() => {
+      setMemos(previous => [memo, ...previous]);
+      setCategory(memo.category);
+      setFilter('all');
+      setSearch(''); setQuery('');
+      setToast({ text: `已归入「${STYLE_CATEGORY_META[memo.category].label}」 · 提取 ${count} 项参数`, error: false, id: ++toastIndex.current, memo });
+    });
+  }
+
+  async function copyRecipe(memo: ColorMemo) {
+    try {
+      await navigator.clipboard.writeText(formatMemo(memo));
+      notify('已复制调色配方');
+    } catch {
+      notify('无法访问剪贴板，请检查浏览器权限。', true);
+    }
   }
 
   async function favorite(id: string) {
@@ -166,9 +229,10 @@ export default function App() {
   const openNew = () => setWorkbench({ pastedFiles: [] });
   const favoriteCount = memos.filter(memo => memo.favorite).length;
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const visible = memos.filter(memo => (filter === 'all' || (filter === 'favorites' ? memo.favorite : memo.sourceApp === filter)) && matches(memo, terms));
-  const isFiltered = filter !== 'all' || Boolean(query.trim());
-  const count = (value: number) => String(value).padStart(2, '0');
+  const visible = memos.filter(memo => (category === 'all' || category === memo.category) &&
+    (filter === 'all' || (filter === 'favorites' ? memo.favorite : memo.sourceApp === filter)) && matches(memo, terms));
+  const isFiltered = filter !== 'all' || category !== 'all' || Boolean(query.trim());
+  const stats = [['配方归档', memos.length], ['风格分类', new Set(memos.map(memo => memo.category)).size], ['灵感收藏', favoriteCount]] as const;
 
   return <>
     <HeaderBar theme={theme} hasApiKey={Boolean(settings.apiKey.trim())} onTheme={toggleTheme} onNew={openNew} onSettings={() => setSettingsOpen(true)} busy={busy}
@@ -181,34 +245,42 @@ export default function App() {
     }} />
 
     <main className="shell main-shell">
-      <section className="archive-hero" aria-labelledby="archive-title">
-        <div className="hero-copy">
-          <p className="eyebrow hero-kicker"><span />THE COLOR ARCHIVE</p>
-          <h1 id="archive-title">调色备忘录<span>。</span></h1>
-          <p className="hero-description">收藏喜欢的调色配方，随时对照原图跟调。</p>
-        </div>
-        <div className="archive-stats" aria-label="图库统计">
-          <div className="stat"><div><Film size={14} />配方归档</div><strong>{count(memos.length)}</strong></div>
-          <div className="stat"><div><Star size={14} />灵感收藏</div><strong>{count(favoriteCount)}</strong></div>
-        </div>
-      </section>
-
-      <FilterBar value={filter} total={memos.length} onChange={next => { if (next !== filter) runWithViewTransition(() => setFilter(next)); }} search={search} onSearch={setSearch} searchRef={searchRef} />
+      <div className="hero-grid">
+        <section className="archive-hero bento-enter" aria-labelledby="archive-title">
+          <div className="hero-copy">
+            <h1 id="archive-title">调色备忘录</h1>
+            <p className="hero-description">复制小红书笔记或粘贴教程截图，<br className="hero-break" />自动提炼参数并智能归类。</p>
+            <button type="button" className="button hero-upload" onClick={openNew}><ImagePlus size={16} />导入教程截图<ArrowUpRight size={15} /></button>
+          </div>
+          <img className="hero-photo" src="/samples/kamakura-daylight.jpg" alt="" fetchPriority="high" />
+          <dl className="archive-stats bento-enter" aria-label="图库统计" style={{ '--stagger': 2 } as CSSProperties}>
+            {stats.map(([label, value]) => <div className="stat" key={label}><dt>{label}</dt><dd><AnimatedCount value={value} /></dd></div>)}
+          </dl>
+        </section>
+        <SmartNoteBento settings={settings} onSave={saveSocialMemo} />
+      </div>
 
       <section className="contact-sheet" aria-labelledby="contact-title">
         <div className="sheet-heading">
-          <div><Film size={17} /><h2 id="contact-title">配方图库</h2><span className="eyebrow">CONTACT SHEET</span></div>
-          <span className="result-count" aria-live="polite">{count(visible.length)} <span>条配方</span></span>
+          <div><h2 id="contact-title">配方图库</h2><span className="result-count" aria-live="polite">{visible.length} <span>条配方</span></span></div>
+          <SlidingTabs label="视图密度" value={density} options={densityOptions} onChange={next => {
+            if (next !== density) runWithViewTransition(() => setDensity(next));
+          }} />
         </div>
+        <FilterBar value={filter} category={category}
+          onChange={next => { if (next !== filter) runWithViewTransition(() => setFilter(next)); }}
+          onCategory={next => { if (next !== category) runWithViewTransition(() => setCategory(next)); }}
+          search={search} onSearch={setSearch} searchRef={searchRef} />
         {!loaded || loadFailed || !visible.length ? <div className="gallery-empty">
           {loadFailed ? <CircleAlert size={28} /> : isFiltered ? <SearchX size={30} /> : <ImagePlus size={30} />}
           <h3>{!loaded ? '正在读取图库…' : loadFailed ? '无法读取本地图库' : isFiltered ? '没有匹配的配方' : '来记录第一条调色配方'}</h3>
           {loadFailed && <button type="button" className="button button-quiet" onClick={() => void load()}>重试</button>}
           {loaded && !loadFailed && (isFiltered ? <button type="button" className="button button-quiet" onClick={() => {
-            setSearch(''); runWithViewTransition(() => { setQuery(''); setFilter('all'); }, searchRef.current);
+            setSearch(''); runWithViewTransition(() => { setQuery(''); setFilter('all'); setCategory('all'); }, searchRef.current);
           }}>清除筛选</button> : <button type="button" className="button button-primary" onClick={openNew}><Plus size={16} />新建备忘录</button>)}
-        </div> : <div className="memo-grid">
-          {visible.map(memo => <MemoCard key={memo.id} memo={memo} onOpen={() => setDetail(memo)} onFavorite={() => void favorite(memo.id)} pending={pendingFavorites.has(memo.id)} />)}
+        </div> : <div className="memo-grid" data-density={density} data-entering={enteringGallery ? '' : undefined}>
+          {visible.map((memo, index) => <MemoCard key={memo.id} memo={memo} index={index} onOpen={() => setDetail(memo)} onCopy={() => void copyRecipe(memo)}
+            onFavorite={() => void favorite(memo.id)} pending={pendingFavorites.has(memo.id)} />)}
         </div>}
       </section>
 
@@ -227,16 +299,29 @@ export default function App() {
           await clearAllMemos(); setMemos([]); notify('已清空全部备忘录'); close();
         })}>确认清空</button></footer></>}
     </DialogShell>}
-    {workbench && <ImportEditDialog memo={workbench.memo} frameCode={nextFrameCode(memos)} pastedFiles={workbench.pastedFiles} consumePastedFiles={consumePastedFiles}
+    {workbench && <ImportEditDialog memo={workbench.memo} pastedFiles={workbench.pastedFiles} consumePastedFiles={consumePastedFiles}
       settings={settings} onClose={() => setWorkbench(undefined)} onSave={async memo => {
-        await saveMemo(memo);
-        setMemos(previous => previous.some(item => item.id === memo.id)
-          ? previous.map(item => item.id === memo.id ? memo : item)
-          : [memo, ...previous]);
+        const saved = await saveMemo(memo);
+        runWithViewTransition(() => {
+          setMemos(previous => previous.some(item => item.id === saved.id)
+            ? previous.map(item => item.id === saved.id ? saved : item)
+            : [saved, ...previous]);
+          if (category === workbench.memo?.category && category !== saved.category) setCategory(saved.category);
+        });
         notify('备忘录已保存');
       }} />}
-    {toast && <div className={`toast${toast.error ? ' is-error' : ''}`} key={toast.id} role="status">
-      {toast.error ? <CircleAlert size={18} /> : <CheckCircle2 size={18} />}<span>{toast.text}</span><button type="button" className="icon-button" aria-label="关闭通知" onClick={() => setToast(undefined)}><X size={15} /></button>
+    {toast && <div className={`toast${toast.error ? ' is-error' : ''}`} key={toast.id} data-closing={closingToast === toast.id ? '' : undefined}
+      onMouseEnter={() => setHoldToast(true)} onMouseLeave={() => setHoldToast(false)}
+      onFocus={() => setHoldToast(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setHoldToast(false); }}>
+      <div className="island-status" role="status">
+        <span className="island-icon">{toast.error ? <CircleAlert size={17} /> : <Check size={17} />}</span>
+        <span>{toast.text}</span>
+      </div>
+      {toast.memo && <div className="island-actions">
+        <button type="button" onClick={() => { setHoldToast(false); setClosingToast(toast.id); setDetail(toast.memo); }}>立即跟调</button>
+        <button type="button" onClick={() => { setHoldToast(false); setClosingToast(toast.id); setWorkbench({ memo: toast.memo, pastedFiles: [] }); }}>编辑微调</button>
+      </div>}
+      <button type="button" className="island-dismiss" aria-label="关闭通知" onClick={() => { setHoldToast(false); setClosingToast(toast.id); }}><X size={15} /></button>
     </div>}
   </>;
 }

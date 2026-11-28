@@ -1,5 +1,39 @@
 export type SourceApp = 'lightroom' | 'iphone' | 'xingtu' | 'fujifilm' | 'ps_acr' | 'other';
 
+export type StyleCategory = 'portrait' | 'film' | 'airy' | 'sunset' | 'nature' | 'night' | 'lifestyle';
+
+export const STYLE_CATEGORY_META = {
+  portrait: { label: '清透人像', palette: ['#f6e9e4', '#d6b7b0', '#ede1dd'], keywords: ['冷白皮', '人像', '肤色', '自拍', '写真', '清透', '通透', 'portrait', 'selfie'] },
+  film: { label: '胶片复古', palette: ['#e8dbc0', '#a7a28b', '#d4b5a0'], keywords: ['胶片', '富士', '复古', 'portra', 'classic neg', 'classic chrome', '颗粒', '港风', 'film', 'fujifilm'] },
+  airy: { label: '日系晴空', palette: ['#e9f0f1', '#a8c6d8', '#dee7e5'], keywords: ['日系', '海边', '镰仓', '蓝天', '晴天', '晴空', '夏日', '清新', 'airy', 'daylight'] },
+  sunset: { label: '落日暖金', palette: ['#f1dbbf', '#d6a28a', '#edccb0'], keywords: ['落日', '夕阳', '暖调', '琥珀', '逆光', '秋日', '黄昏', '橘子海', 'sunset', 'golden hour'] },
+  nature: { label: '森系自然', palette: ['#e5e9dc', '#9eac94', '#d0d8c4'], keywords: ['森系', '雨天', '绿植', '阴天', '山野', '草地', '哑光绿', '雨林', 'nature', 'forest'] },
+  night: { label: '暗调夜景', palette: ['#d7dbea', '#8f96b5', '#b8acc7'], keywords: ['夜景', '霓虹', '赛博', '蓝紫', '暗调', '街拍夜', '雨夜', '夜色', 'night'] },
+  lifestyle: { label: '静物日常', palette: ['#eeeae2', '#c0b8aa', '#ded5cc'], keywords: ['咖啡馆', '美食', '探店', '室内', '静物', '日常', 'lifestyle', 'still life', 'cafe'] },
+} satisfies Record<StyleCategory, { label: string; palette: [string, string, string]; keywords: string[] }>;
+
+export function isStyleCategory(value: unknown): value is StyleCategory {
+  return typeof value === 'string' && Object.hasOwn(STYLE_CATEGORY_META, value);
+}
+
+export function inferStyleCategory({ title = '', tags = [], note = '', sourceApp }: {
+  title?: string; tags?: string[]; note?: string; sourceApp?: SourceApp;
+}): StyleCategory {
+  const headline = title.toLowerCase();
+  const topics = tags.join(' ').toLowerCase();
+  const body = note.toLowerCase();
+  let result: StyleCategory = sourceApp === 'fujifilm' ? 'film' : 'lifestyle';
+  let best = 0;
+  for (const category of Object.keys(STYLE_CATEGORY_META).filter(isStyleCategory)) {
+    const { label, keywords } = STYLE_CATEGORY_META[category];
+    const score = (headline.includes(label) ? 18 : 0) + keywords.reduce((sum, keyword) => sum +
+      (headline.includes(keyword) ? 4 : 0) + (topics.includes(keyword) ? 2 : 0) + (body.includes(keyword) ? 1 : 0) +
+      (keyword === '冷白皮' && headline.includes(keyword) ? 5 : 0), 0);
+    if (score > best) { best = score; result = category; }
+  }
+  return result;
+}
+
 export interface ColorParamItem {
   id: string;
   key: string;
@@ -19,6 +53,7 @@ export interface StoredImage {
   name: string;
   width?: number;
   height?: number;
+  kind?: 'palette';
 }
 
 export interface ColorMemo {
@@ -26,6 +61,8 @@ export interface ColorMemo {
   frameCode: string;
   title: string;
   sourceApp: SourceApp;
+  category: StyleCategory;
+  sourceUrl?: string;
   tags: string[];
   coverImageId: string;
   images: StoredImage[];
@@ -119,6 +156,8 @@ export const AI_PROVIDER_PRESETS: Record<AISettings['presetId'], Omit<AISettings
 export interface ExtractedMemo {
   title: string;
   sourceApp: SourceApp;
+  category: StyleCategory;
+  sourceUrl?: string;
   tags: string[];
   coverImageIndex: number;
   groups: ColorParamGroup[];

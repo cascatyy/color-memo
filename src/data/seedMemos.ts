@@ -1,4 +1,4 @@
-import type { ColorMemo, ColorParamGroup, SourceApp } from '../types/memo';
+import { inferStyleCategory, type ColorMemo, type ColorParamGroup, type SourceApp } from '../types/memo';
 
 type SeedGroup = [name: string, ...items: [key: string, value: string, hint?: string][]];
 
@@ -26,7 +26,7 @@ function seed(
   return {
     id, frameCode: `FRM ${String(index).padStart(2, '0')}A`, title, sourceApp, tags, coverImageId,
     images: [{ id: coverImageId, dataUrl: `/samples/${photo}.jpg`, name: `${photo}.jpg` }],
-    groups, note, favorite, createdAt: date, updatedAt: date,
+    groups, note, favorite, createdAt: date, updatedAt: date, category: inferStyleCategory({ title, tags, note, sourceApp }),
   };
 }
 

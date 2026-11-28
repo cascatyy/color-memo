@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom';
-import type { StoredImage } from '../types/memo';
+import { SOURCE_APP_META, type ColorMemo, type StoredImage } from '../types/memo';
 
 let displayTransitions: boolean | undefined;
 
@@ -103,15 +103,17 @@ export function attachDialogBehaviors(dialog: HTMLDialogElement, options: { onCl
 
 let activeTransition: ViewTransition | undefined;
 
-export function runWithViewTransition(fn: () => void, focusTarget?: HTMLElement | null): void {
+export function runWithViewTransition(fn: () => void, focusTarget?: HTMLElement | null, captureRoot = false): void {
   const focus = () => focusTarget?.focus({ preventScroll: true });
-  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) {
+  const root = document.documentElement;
+  if (!document.startViewTransition || !matchMedia('(prefers-reduced-motion: no-preference)').matches || document.hidden) {
     fn();
     focus();
     return;
   }
 
   activeTransition?.skipTransition();
+  root.toggleAttribute('data-theme-switching', captureRoot);
   const transition = document.startViewTransition(() => {
     flushSync(fn);
     focus();
@@ -120,8 +122,27 @@ export function runWithViewTransition(fn: () => void, focusTarget?: HTMLElement 
   void transition.ready.catch(() => {});
   void transition.updateCallbackDone.catch(() => {});
   void transition.finished.catch(() => {}).finally(() => {
-    if (activeTransition === transition) activeTransition = undefined;
+    if (activeTransition === transition) {
+      activeTransition = undefined;
+      root.removeAttribute('data-theme-switching');
+    }
   });
+}
+
+export function imageFilesFromClipboard(clipboard: DataTransfer): File[] {
+  const fromItems = Array.from(clipboard.items).flatMap(item => {
+    const file = item.kind === 'file' && item.type.startsWith('image/') ? item.getAsFile() : null;
+    return file ? [file] : [];
+  });
+  return fromItems.length ? fromItems : Array.from(clipboard.files).filter(file => file.type.startsWith('image/'));
+}
+
+export function formatMemo(memo: ColorMemo): string {
+  return [memo.title, SOURCE_APP_META[memo.sourceApp].label, memo.tags.map(tag => '#' + tag).join(' '),
+    ...memo.groups.map(group => [group.groupName, ...group.params.map(param =>
+      param.key + '：' + param.value + (param.hint ? '（' + param.hint + '）' : ''))].join('\n')),
+    memo.note ? '备注\n' + memo.note : '',
+  ].filter(Boolean).join('\n\n');
 }
 
 export function loadImage(url: string): Promise<HTMLImageElement> {
@@ -165,12 +186,13 @@ export async function compressImageFile(file: File, maxEdge = 1600, quality = 0.
 }
 
 export function analyzeParamValue(value: string): { polarity: 'positive' | 'negative' | 'neutral'; magnitude: number } {
-  const normalized = value.trim().replace(/^[−–－]/, '-').replace(/^＋/, '+');
-  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized)) return { polarity: 'neutral', magnitude: 0 };
+  const normalized = value.trim().normalize('NFKC').replace(/^[−–]/, '-');
+  const match = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?:\/(\d+))?\s*(ev|%|档|格)?$/i.exec(normalized);
+  if (!match) return { polarity: 'neutral', magnitude: 0 };
 
-  const numeric = Number(normalized);
+  const numeric = Number(match[1]) / Number(match[2] ?? 1);
   if (!Number.isFinite(numeric) || numeric === 0) return { polarity: 'neutral', magnitude: 0 };
   const absolute = Math.abs(numeric);
-  const scale = normalized.includes('.') && absolute <= 5 ? 20 : 1;
+  const scale = (match[3]?.toLowerCase() === 'ev' || match[2] || match[1].includes('.')) && absolute <= 5 ? 20 : 1;
   return { polarity: numeric > 0 ? 'positive' : 'negative', magnitude: Math.min(100, absolute * scale) };
 }

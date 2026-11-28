@@ -2,7 +2,8 @@ import { ImagePlus, Images, LoaderCircle, Plus, Sparkles, Trash2, Upload, X, Zoo
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { SEED_MEMOS } from '../data/seedMemos';
 import { extractParamsFromImages, simulateSmartExtraction } from '../services/aiVision';
-import { MAX_MEMO_IMAGES, SOURCE_APP_META, isSourceApp, type AISettings, type ColorMemo, type ColorParamGroup, type SourceApp, type StoredImage } from '../types/memo';
+import { createPaletteCover } from '../services/socialNoteParser';
+import { MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, inferStyleCategory, isSourceApp, isStyleCategory, type AISettings, type ColorMemo, type ColorParamGroup, type SourceApp, type StoredImage, type StyleCategory } from '../types/memo';
 import { compressImageFile } from '../utils/webPlatform';
 import { DialogShell } from './DialogShell';
 import { ImageLightbox } from './ImageLightbox';
@@ -10,7 +11,6 @@ import { ParamBadge } from './ParamBadge';
 
 interface ImportEditDialogProps {
   memo?: ColorMemo;
-  frameCode: string;
   pastedFiles: File[];
   consumePastedFiles: (count: number) => void;
   settings: AISettings;
@@ -21,10 +21,11 @@ interface ImportEditDialogProps {
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 const splitTags = (text: string) => text.split(/[,，、\n]+/).map(tag => tag.trim().replace(/^#+/, '').trim()).filter(Boolean);
 
-export function ImportEditDialog({ memo, frameCode, pastedFiles, consumePastedFiles, settings, onClose, onSave }: ImportEditDialogProps) {
+export function ImportEditDialog({ memo, pastedFiles, consumePastedFiles, settings, onClose, onSave }: ImportEditDialogProps) {
   const [memoId] = useState(() => memo?.id ?? crypto.randomUUID());
   const [title, setTitle] = useState(memo?.title ?? '');
   const [sourceApp, setSourceApp] = useState<SourceApp>(memo?.sourceApp ?? 'other');
+  const [category, setCategory] = useState<StyleCategory | 'auto'>(memo?.category ?? 'auto');
   const [tags, setTags] = useState(memo?.tags ?? []);
   const [tagText, setTagText] = useState('');
   const [note, setNote] = useState(memo?.note ?? '');
@@ -116,6 +117,7 @@ export function ImportEditDialog({ memo, frameCode, pastedFiles, consumePastedFi
       if (!mounted.current || abort.signal.aborted) return;
       setTitle(result.title);
       setSourceApp(result.sourceApp);
+      setCategory(result.category);
       setTags(result.tags);
       setTagText('');
       setGroups(result.groups);
@@ -174,10 +176,14 @@ export function ImportEditDialog({ memo, frameCode, pastedFiles, consumePastedFi
     setWorking('save');
     const now = new Date().toISOString();
     try {
+      const metadata = { title: title.trim(), sourceApp, tags: [...new Set([...tags, ...splitTags(tagText)])], note: note.trim() };
+      const style = category === 'auto' ? inferStyleCategory(metadata) : category;
+      const palette = memo && memo.category !== style && images.some(image => image.kind === 'palette') ? createPaletteCover(style) : undefined;
       await onSave({
-        id: memoId, frameCode: memo?.frameCode ?? frameCode,
-        title: title.trim(), sourceApp, tags: [...new Set([...tags, ...splitTags(tagText)])],
-        coverImageId: coverId, images, groups: cleaned, note: note.trim(),
+        id: memoId, frameCode: memo?.frameCode ?? '',
+        ...metadata, category: style, sourceUrl: memo?.sourceUrl,
+        coverImageId: coverId, images: palette ? images.map(image => image.kind === 'palette' ? { ...palette, id: image.id } : image) : images,
+        groups: cleaned,
         favorite: memo?.favorite ?? false, createdAt: memo?.createdAt ?? now, updatedAt: now,
       });
       close();
@@ -189,7 +195,7 @@ export function ImportEditDialog({ memo, frameCode, pastedFiles, consumePastedFi
 
   const busy = working !== null;
   return (
-    <DialogShell title={memo ? '编辑调色备忘录' : '新建调色备忘录'} eyebrow={<><span>{memo?.frameCode ?? frameCode}</span><span>调色工作台</span></>} className="edit-dialog" dismiss="closerequest" onClose={onClose}>
+    <DialogShell title={memo ? '编辑调色备忘录' : '新建调色备忘录'} eyebrow={<>{memo && <span>{memo.frameCode}</span>}<span>调色工作台</span></>} className="edit-dialog" dismiss="closerequest" onClose={onClose}>
       {close => <>
         <div className="dialog-scroll workbench-layout">
           <div className="workbench-images">
@@ -226,6 +232,13 @@ export function ImportEditDialog({ memo, frameCode, pastedFiles, consumePastedFi
                 </select></label>
                 <button type="button" className="button button-quiet" onClick={fillTemplate}>一键填入常用参数项</button>
               </div>
+              <label className="field">风格分类<select value={category} onChange={event => {
+                const next = event.target.value;
+                if (next === 'auto' || isStyleCategory(next)) setCategory(next);
+              }}>
+                <option value="auto">自动归类</option>
+                {Object.entries(STYLE_CATEGORY_META).map(([id, meta]) => <option key={id} value={id}>{meta.label}</option>)}
+              </select></label>
               <div className="field">
                 <label htmlFor={`${formId}-tags`}>标签</label>
                 <div className="tag-editor">

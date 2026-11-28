@@ -1,5 +1,5 @@
 import { Aperture, Archive, ChevronDown, Download, Moon, Plus, RotateCcw, Settings2, Sun, Trash2, Upload } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export type Theme = 'dark' | 'light';
 
@@ -19,8 +19,12 @@ interface HeaderBarProps {
 export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExport, onImport, onRestore, onClear, busy }: HeaderBarProps) {
   const dataMenu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
+    const syncScroll = () => setScrolled(window.scrollY > 24);
+    syncScroll();
+    window.addEventListener('scroll', syncScroll, { passive: true });
     const closeOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && !dataMenu.current?.contains(event.target)) dataMenu.current?.removeAttribute('open');
     };
@@ -33,6 +37,7 @@ export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExpo
     document.addEventListener('pointerdown', closeOutside);
     document.addEventListener('keydown', closeOnEscape);
     return () => {
+      window.removeEventListener('scroll', syncScroll);
       document.removeEventListener('pointerdown', closeOutside);
       document.removeEventListener('keydown', closeOnEscape);
     };
@@ -45,12 +50,11 @@ export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExpo
   }
 
   return (
-    <header className="site-header">
+    <header className="site-header" data-scrolled={scrolled ? '' : undefined}>
       <div className="shell header-inner">
         <div className="brand">
           <span className="brand-mark"><Aperture size={23} strokeWidth={1.7} /></span>
           <span className="brand-wordmark">Color<span>Memo</span></span>
-          <span className="brand-caption">暗房调色备忘录</span>
         </div>
         <div className="header-actions">
           <details className="backup-menu" ref={dataMenu}>
@@ -67,7 +71,7 @@ export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExpo
           <button type="button" className="button button-quiet header-control" onClick={onSettings} aria-label={hasApiKey ? 'API 设置（已配置密钥）' : 'API 设置'} title={hasApiKey ? 'API 设置（已配置密钥）' : 'API 设置'}>
             <Settings2 size={16} /><span>API 设置</span>{hasApiKey && <i className="api-dot" aria-hidden="true" />}
           </button>
-          <button type="button" className="icon-button theme-toggle" onClick={onTheme} aria-label={theme === 'dark' ? '切换到日光模式' : '切换到暗房模式'} title={theme === 'dark' ? '日光模式' : '暗房模式'}>
+          <button type="button" className="icon-button theme-toggle" onClick={onTheme} aria-label={theme === 'dark' ? '切换到 Studio Light' : '切换到 Titanium Dark'} title={theme === 'dark' ? 'Studio Light · 纯净银白' : 'Titanium Dark · 深空钛黑'}>
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={16} />}
           </button>
           <button type="button" className="button button-primary new-memo" onClick={onNew}>
