@@ -1,4 +1,32 @@
-node_modules
-dist
-.DS_Store
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs & TypeScript incremental cache
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Local environment & private overrides
+.env
+.env.*
+!.env.example
 *.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo

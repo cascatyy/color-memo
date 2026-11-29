@@ -1,12 +1,28 @@
 {
   "name": "color-memo",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.5.0",
+  "description": "A local-first editorial zine web app for collecting, parsing, organizing, and following photography color-grading recipes from social notes and screenshots.",
+  "license": "MIT",
+  "keywords": [
+    "color-grading",
+    "photography",
+    "lightroom",
+    "fujifilm",
+    "indexeddb",
+    "react",
+    "typescript",
+    "vite"
+  ],
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "vite --port 5173 --host 127.0.0.1",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --port 4173 --host 127.0.0.1"
+    "preview": "vite preview --port 4173 --host 127.0.0.1",
+    "typecheck": "tsc -b"
   },
   "dependencies": {
     "idb": "^8.0.2",
