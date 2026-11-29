@@ -1,8 +1,9 @@
-import { Aperture, ImagePlus, Images, LoaderCircle, Plus, Trash2, Upload, X, ZoomIn } from 'lucide-react';
+import { Aperture, ImagePlus, Images, LoaderCircle, Plus, ScanText, Trash2, Upload, X, ZoomIn } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { SEED_MEMOS } from '../data/seedMemos';
 import { extractParamsFromImages } from '../services/aiVision';
 import { clearActiveDraft, saveActiveDraft } from '../services/db';
+import { extractParamsViaLocalOcr, type LocalOcrProgress } from '../services/localOcr';
 import { createPaletteCover, parseNoteLocally, readLinkedNote } from '../services/socialNoteParser';
 import { MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, inferStyleCategory, isSourceApp, isStyleCategory, type AISettings, type ColorMemo, type ColorParamGroup, type ExtractedMemo, type MemoDraft, type SourceApp, type StoredImage, type StyleCategory } from '../types/memo';
 import { compressImageFile } from '../utils/webPlatform';
@@ -41,7 +42,9 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
   const [coverId, setCoverId] = useState(memo?.coverImageId ?? draft?.coverId ?? draft?.images[0]?.id ?? '');
   const [previewId, setPreviewId] = useState(memo?.coverImageId ?? draft?.coverId ?? draft?.images[0]?.id ?? '');
   const [lightbox, setLightbox] = useState(false);
-  const [working, setWorking] = useState<'ai' | 'link' | 'save' | null>(null);
+  const [working, setWorking] = useState<'ocr' | 'ai' | 'link' | 'save' | null>(null);
+  const [ocrProgress, setOcrProgress] = useState<LocalOcrProgress>();
+  const [ocrRawText, setOcrRawText] = useState('');
   const [processing, setProcessing] = useState(0);
   const [status, setStatus] = useState<{ text: string; error?: boolean }>();
   const [sourceUrl, setSourceUrl] = useState(memo?.sourceUrl ?? draft?.sourceUrl ?? initial?.sourceUrl ?? '');
@@ -161,13 +164,57 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
     try {
       const result = await extractParamsFromImages(currentImages.current, settings, abort.signal);
       if (!mounted.current || abort.signal.aborted) return;
+      setOcrRawText('');
       setCandidate(result);
-      setStatus({ text: result.groups.some(g => g.params.length) ? '识别完成，请核对候选值。' : '未找到可用参数，仍可保存原图。' });
+      setStatus({ text: result.groups.some(g => g.params.length) ? '云端识别完成，请核对候选值。' : '未找到可用参数，仍可保存原图。' });
     } catch (error) {
       if (mounted.current && !abort.signal.aborted) setStatus({ text: errorText(error, '识别失败，请重试。'), error: true });
     } finally {
       if (mounted.current && request.current === abort) setWorking(null);
     }
+  }
+
+  async function runLocalOcr() {
+    const abort = new AbortController();
+    request.current = abort;
+    setWorking('ocr');
+    setOcrProgress({ phase: 'engine', message: '正在启动本机识图…', percent: 4 });
+    setStatus(undefined);
+    try {
+      const result = await extractParamsViaLocalOcr(currentImages.current, {
+        signal: abort.signal,
+        onProgress: progress => { if (mounted.current && !abort.signal.aborted) setOcrProgress(progress); },
+      });
+      if (!mounted.current || abort.signal.aborted) return;
+      const paramCount = result.extracted.groups.reduce((sum, g) => sum + g.params.length, 0);
+      setOcrRawText(result.rawText);
+      setCandidate(result.extracted);
+      const failedHint = result.failedImages.length ? `（跳过损坏图片：${result.failedImages.join('、')}）` : '';
+      if (paramCount > 0) {
+        const cacheHint = result.fromOfflineCache ? '（本机离线字库）' : '（字库已缓存，断网可复用）';
+        setStatus({ text: `本机识出 ${paramCount} 项候选参数${cacheHint}${failedHint}，请重点核对负号与小数位后采用。`, error: result.failedImages.length > 0 });
+      } else if (result.rawText.trim()) {
+        setStatus({ text: `截图中未检出调色数值参数${failedHint}，可在右侧将识出文字填入笔记或直接保存原图。`, error: result.failedImages.length > 0 });
+      } else {
+        setStatus({ text: `截图中未识别到调色参数文字（如纯成片）${failedHint}，可直接保存原图或手动录入。`, error: result.failedImages.length > 0 });
+      }
+    } catch (error) {
+      if (mounted.current && !abort.signal.aborted) {
+        setStatus({ text: errorText(error, '本机识别失败，请重试或手动输入。'), error: true });
+      }
+    } finally {
+      if (mounted.current && request.current === abort) {
+        setWorking(null);
+        setOcrProgress(undefined);
+      }
+    }
+  }
+
+  function cancelRecognition() {
+    request.current?.abort();
+    setWorking(null);
+    setOcrProgress(undefined);
+    setStatus({ text: '已取消识别，当前截图与草稿均已保留。' });
   }
 
   async function readLink() {
@@ -303,10 +350,33 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
               </div>
             </>}
             <UploadZone uploadRef={uploadRef} appendFiles={appendFiles} compact={Boolean(preview)} disabled={busy || images.length + processing >= MAX_MEMO_IMAGES} processing={processing} />
+            <div className="local-ocr-panel">
+              <div className="local-ocr-actions">
+                <button
+                  type="button"
+                  className="button button-primary local-ocr-btn"
+                  disabled={busy || !!processing || !images.some(img => img.kind !== 'palette')}
+                  onClick={() => void runLocalOcr()}
+                >
+                  {working === 'ocr' ? <LoaderCircle className="spin" size={16} /> : <ScanText size={16} />}
+                  {working === 'ocr' ? '正在本机识图…' : '本机识别截图文字'}
+                </button>
+                {working === 'ocr' && (
+                  <button type="button" className="button button-quiet" onClick={cancelRecognition}>取消识别</button>
+                )}
+              </div>
+              {working === 'ocr' && ocrProgress && (
+                <div className="ocr-progress" role="progressbar" aria-label="本机识图进度" aria-valuenow={ocrProgress.percent} aria-valuemin={0} aria-valuemax={100}>
+                  <div className="ocr-progress-bar"><span style={{ width: `${ocrProgress.percent}%` }} /></div>
+                  <small className="mono">{ocrProgress.message}</small>
+                </div>
+              )}
+              <p className="field-hint">截图全程留在本机浏览器识别，无需 API Key；首次加载后支持断网离线使用。</p>
+            </div>
             <details className="cloud-options"><summary>云端识图与示例</summary>
               <p>云端识图会将当前 {images.length} 张图片发送至 {settings.baseUrl || '所配置的服务'}。{!settings.apiKey && '可在「更多」中配置密钥。'}</p>
               <button type="button" className="button button-quiet" disabled={busy || !!processing || !images.length || !settings.apiKey} onClick={() => void extract()}><Aperture size={16} />{working === 'ai' ? '正在识别…' : '发送图片并识别'}</button>
-              {working === 'ai' && <button type="button" className="button button-quiet" onClick={() => {request.current?.abort(); setWorking(null); setStatus({text: '已取消识别，草稿已保留。'});}}>取消识别</button>}
+              {working === 'ai' && <button type="button" className="button button-quiet" onClick={cancelRecognition}>取消识别</button>}
               <button type="button" className="button button-quiet" onClick={() => setSample(true)}><ImagePlus size={16} />试用示例</button>
             </details>
           </div>
@@ -324,18 +394,24 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
                   const current = groups.flatMap(group => group.params).find(row => normParamKey(row.key) === normParamKey(p.key))?.value;
                   return <div key={p.id}><span>{p.key} <b>{p.value}</b>{current && <small>已填 {current}</small>}</span><button type="button" className="button button-quiet" onClick={() => adopt(g,p)}>采用</button></div>;
                 }))}
-                <button type="button" className="button button-quiet" onClick={() => {
-                  candidate.groups.forEach(g => g.params.forEach(p => {
-                    if (!groups.some(group => group.params.some(row => normParamKey(row.key) === normParamKey(p.key) && row.value.trim()))) adopt(g, p);
-                  }));
-                  if (!title.trim()) setTitle(candidate.title);
-                  if (category === 'auto') setCategory(candidate.category);
-                  if (sourceApp === 'other') setSourceApp(candidate.sourceApp);
-                  if (!sourceUrl.trim() && candidate.sourceUrl) setSourceUrl(candidate.sourceUrl);
-                  if (!tags.length) setTags(candidate.tags);
-                  if (!note.trim()) setNote(candidate.note);
-                }}>补入空白项</button>
-                <button type="button" className="button button-quiet" onClick={() => setCandidate(undefined)}>收起结果</button>
+                <div className="candidate-actions">
+                  {candidate.groups.length > 0 && <button type="button" className="button button-primary" onClick={() => {
+                    candidate.groups.forEach(g => g.params.forEach(p => {
+                      if (!groups.some(group => group.params.some(row => normParamKey(row.key) === normParamKey(p.key) && row.value.trim()))) adopt(g, p);
+                    }));
+                    if (!title.trim()) setTitle(candidate.title);
+                    if (category === 'auto') setCategory(candidate.category);
+                    if (sourceApp === 'other') setSourceApp(candidate.sourceApp);
+                    if (!sourceUrl.trim() && candidate.sourceUrl) setSourceUrl(candidate.sourceUrl);
+                    if (!tags.length) setTags(candidate.tags);
+                    if (!note.trim()) setNote(candidate.note);
+                  }}>补入空白项</button>}
+                  {ocrRawText.trim() && <button type="button" className="button button-quiet" onClick={() => {
+                    setNote(prev => prev.trim() ? `${prev.trim()}\n\n${ocrRawText.trim()}` : ocrRawText.trim());
+                    setStatus({ text: '已将本机识出的文字填入「笔记原文」。' });
+                  }}>填入识别原文</button>}
+                  <button type="button" className="button button-quiet" onClick={() => { setCandidate(undefined); setOcrRawText(''); }}>收起结果</button>
+                </div>
               </section>}
               <label className="field">标题<input value={title} maxLength={120} placeholder="选填，留空后自动命名" onChange={event => setTitle(event.target.value)} /></label>
               <div className="source-picker">

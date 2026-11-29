@@ -1,4 +1,7 @@
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -153,6 +156,69 @@ async function handleSocialNote(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+function resolveOcrAssetMap(): Map<string, { file: string; type: string }> {
+  const rootPath = resolve(process.cwd(), 'package.json');
+  const req = createRequire(rootPath);
+  const map = new Map<string, { file: string; type: string }>();
+  const workerPkgJson = req.resolve('tesseract.js/package.json');
+  const workerPkg = dirname(workerPkgJson);
+  const tesseractReq = createRequire(workerPkgJson);
+  const corePkg = dirname(tesseractReq.resolve('tesseract.js-core/package.json'));
+  const chiPkg = dirname(req.resolve('@tesseract.js-data/chi_sim/package.json'));
+  const engPkg = dirname(req.resolve('@tesseract.js-data/eng/package.json'));
+
+  map.set('/ocr/worker.min.js', { file: join(workerPkg, 'dist/worker.min.js'), type: 'text/javascript; charset=utf-8' });
+  for (const name of readdirSync(corePkg)) {
+    if (!name.includes('lstm.wasm')) continue;
+    map.set('/ocr/core/' + name, {
+      file: join(corePkg, name),
+      type: name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript; charset=utf-8',
+    });
+  }
+  map.set('/ocr/lang/chi_sim.traineddata.gz', { file: join(chiPkg, '4.0.0_best_int/chi_sim.traineddata.gz'), type: 'application/gzip' });
+  map.set('/ocr/lang/eng.traineddata.gz', { file: join(engPkg, '4.0.0_best_int/eng.traineddata.gz'), type: 'application/gzip' });
+  return map;
+}
+
+function localOcrAssetsPlugin(): Plugin {
+  let assets: Map<string, { file: string; type: string }> | undefined;
+  const getAssets = () => (assets ??= resolveOcrAssetMap());
+  const serveOcr = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    const pathname = req.url?.split('?', 1)[0] ?? '';
+    if (!pathname.startsWith('/ocr/')) { next(); return; }
+    const entry = getAssets().get(pathname);
+    if (!entry || !existsSync(entry.file)) { next(); return; }
+    const body = readFileSync(entry.file);
+    res.writeHead(200, {
+      'Content-Type': entry.type,
+      'Content-Length': body.byteLength,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
+    res.end(body);
+  };
+  let outDir = 'dist';
+  return {
+    name: 'colormemo-local-ocr-assets',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    configureServer(server) {
+      server.middlewares.use(serveOcr);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(serveOcr);
+    },
+    closeBundle() {
+      for (const [route, { file }] of getAssets()) {
+        if (!existsSync(file)) continue;
+        const target = join(outDir, route.replace(/^\/+/, ''));
+        mkdirSync(dirname(target), { recursive: true });
+        copyFileSync(file, target);
+      }
+    },
+  };
+}
+
 function socialNoteProxyPlugin(): Plugin {
   return {
     name: 'colormemo-social-note-proxy',
@@ -166,7 +232,7 @@ function socialNoteProxyPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), socialNoteProxyPlugin()],
+  plugins: [react(), localOcrAssetsPlugin(), socialNoteProxyPlugin()],
   build: {
     target: 'esnext',
   },

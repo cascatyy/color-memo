@@ -1618,3 +1618,52 @@ dialog.demo-dialog { width: min(48rem, 95vw); }
     padding-inline: 0.45rem;
   }
 }
+
+/* 6. On-Device Local OCR Panel & Progress Bar */
+.local-ocr-panel {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+  padding: 0.72rem 0.78rem;
+  border: 1px solid var(--border-ink);
+  border-inline-start: 3px solid var(--accent-primary);
+  background: var(--bg-surface);
+}
+.local-ocr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+.local-ocr-btn {
+  flex: 1 1 11rem;
+}
+.ocr-progress {
+  display: grid;
+  gap: 0.28rem;
+  padding-top: 0.15rem;
+}
+.ocr-progress-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border-subtle);
+}
+.ocr-progress-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent-primary);
+  transition: width 220ms var(--ease-out);
+}
+.ocr-progress small {
+  color: var(--accent-ink);
+  font-size: 0.6875rem;
+  line-height: 1.35;
+}
+.candidate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}

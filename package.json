@@ -4,6 +4,27 @@
   "version": "3.5.0",
   "description": "A local-first editorial zine web app for collecting, parsing, organizing, and following photography color-grading recipes from social notes and screenshots.",
   "license": "MIT",
+  "author": "cascatyy",
+  "contributors": [
+    {
+      "name": "cascatyy",
+      "url": "https://github.com/cascatyy"
+    },
+    {
+      "name": "Gemini (Google Antigravity)"
+    },
+    {
+      "name": "ChatGPT (OpenAI Codex)"
+    }
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cascatyy/color-memo.git"
+  },
+  "homepage": "https://github.com/cascatyy/color-memo#readme",
+  "bugs": {
+    "url": "https://github.com/cascatyy/color-memo/issues"
+  },
   "keywords": [
     "color-grading",
     "photography",
@@ -28,9 +49,12 @@
     "idb": "^8.0.2",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
+    "@tesseract.js-data/chi_sim": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
     "@vitejs/plugin-react": "^4.3.4",
