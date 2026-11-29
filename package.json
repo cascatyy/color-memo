@@ -2,7 +2,7 @@
   "name": "color-memo",
   "private": true,
   "version": "3.5.0",
-  "description": "A local-first editorial zine web app for collecting, parsing, organizing, and following photography color-grading recipes from social notes and screenshots.",
+  "description": "一款本地优先的画报风摄影调色配方归档与跟调工具 | A local-first editorial zine web app for collecting, parsing, organizing, and following photography color-grading recipes.",
   "license": "MIT",
   "author": "cascatyy",
   "contributors": [

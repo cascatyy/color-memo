@@ -1,6 +1,6 @@
 <div align="center">
 
-# COLOR*Memo.* · 影像调色志
+# COLOR*Memo.* · 影像调色志 | Editorial Color-Grading Archive
 
 **把散落的光影配方，Pin 成一册私人暗房画报。**
 
