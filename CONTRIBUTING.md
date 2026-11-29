@@ -15,7 +15,7 @@
 ## 开发规范
 
 - 修改代码前，请先阅读 [AGENTS.md](./AGENTS.md) 与 [docs/specs/CODEX_SPEC.md](./docs/specs/CODEX_SPEC.md)。
-- **保持零冗余运行时依赖**：除 `react`、`react-dom`、`lucide-react`、`idb` 外，请勿随意引入重型 UI 框架或第三方状态管理库。
+- **保持克制运行时依赖**：除 `react`、`react-dom`、`lucide-react`、`idb` 及按需延迟加载的 `tesseract.js` 外，请勿随意引入重型 UI 框架或第三方状态管理库。
 - **Web 平台与无障碍规范**：
   - 模态弹窗使用原生 `<dialog>` + `.showModal()`（通过 `DialogShell`），不要在 `<html>` 或 `<body>` 上锁定滚动。
   - 动效需尊重 `@media (prefers-reduced-motion: reduce)`。

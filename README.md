@@ -9,10 +9,10 @@
 [![React](https://img.shields.io/badge/React-19-141414?style=flat-square&logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-141414?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-6.1-141414?style=flat-square&logo=vite)](https://vite.dev/)
-[![Storage](https://img.shields.io/badge/Storage-IndexedDB-C93B2B?style=flat-square)](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API)
+[![CI](https://github.com/cascatyy/color-memo/actions/workflows/ci.yml/badge.svg)](https://github.com/cascatyy/color-memo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-C93B2B?style=flat-square)](./LICENSE)
 
-[核心特性](#-核心特性) · [界面预览](#-界面预览) · [快速开始](#-快速开始) · [项目结构](#-项目结构) · [English Summary](#-english-summary)
+[核心特性](#-核心特性) · [界面预览](#-界面预览) · [快速开始](#-快速开始) · [项目结构](#-项目结构) · [作者与致谢](#-作者与致谢) · [English Summary](#-english-summary)
 
 </div>
 
@@ -33,8 +33,9 @@
 - **双主题切换**：支持暖棉纸质感的 **纸本模式（Light）** 与低干扰观片 **暗房模式（Dark）**。
 - **交互动效体系**：全屏光学取景微棱镜点阵背景（`InteractiveBackdrop`）、卡片 3D 倾斜、磁性按钮与聚光灯描边（尊重 `prefers-reduced-motion`）。
 
-### 2. 智能笔记拆解与云端识图（BYOK）
+### 2. 智能笔记拆解、本机离线 OCR 与云端识图（BYOK）
 - **免 Key 本地拆解**：粘贴小红书 / 抖音教程文案、评论区参数或拖入/粘贴（`Ctrl+V` / `Cmd+V`）最多 9 张截图，内置 `socialNoteParser` 可离线识别中英文参数名、正负号、单位（`EV` / `K` / `%`）、HSL 通道与富士白平衡偏移（如 `R+2 B-4`），并自动推断调色软件与风格分类。
+- **本机离线截图识字（OCR）**：基于延迟加载的 `tesseract.js` WASM 引擎与中英文字库（`chi_sim` + `eng`），针对暗色修图界面做了自动反色、放大与对比度增强预处理，截图全程留在本机浏览器中识别，首次加载后支持断网离线复用。
 - **分享链接元数据抓取**：开发与预览服务器内置 `/api/parse-social-note` 中间件（`vite.config.ts`），支持解析小红书 / 抖音公开分享链接的标题、正文与配图。
 - **可选云端多模态识图（BYOK）**：支持自带 API Key（仅存储在浏览器本地 `localStorage`），内置 **通义千问（`qwen-vl-max`）**、**Gemini（`gemini-2.5-flash`）**、**硅基流动**、**OpenAI** 与自定义 OpenAI 兼容接口预设。
 
@@ -114,7 +115,7 @@ color-memo/
 ├── src/
 │   ├── components/             # UI 组件（双栏舞台、笔记拆解器、工作台、跟调弹窗等）
 │   ├── data/                   # 初始示例配方数据 (seedMemos.ts)
-│   ├── services/               # IndexedDB 存储、本地文本解析器、BYOK 视觉识图客户端
+│   ├── services/               # IndexedDB 存储、本地解析器、离线 OCR、BYOK 视觉识图客户端
 │   ├── styles/                 # 全局样式与双主题 Design Tokens (index.css)
 │   ├── types/                  # 核心数据结构与软件/风格元数据 (memo.ts)
 │   ├── utils/                  # 指针位置、磁性动效、Web 平台工具与图片压缩
@@ -139,6 +140,18 @@ color-memo/
 - **Optional BYOK Vision**: Bring your own API key (stored locally in `localStorage`) for Qwen-VL, Gemini, SiliconFlow, OpenAI, or any OpenAI-compatible multimodal endpoint.
 - **Follow-Along Checklist**: Check off adjustments step by step with persistent per-recipe progress, center-zero magnitude bars, lightbox screenshot zoom, and one-click plain-text export.
 - **Zero-Backend Privacy**: Recipes, compressed screenshots, and active drafts live in your browser's `IndexedDB` (`colormemo-db`), with full JSON backup export/import.
+
+---
+
+## 👥 作者与致谢 · Authors & Credits
+
+本项目由人类创作者与多智能体协同共创完成：
+
+- **[@cascatyy](https://github.com/cascatyy)** — 项目发起人、产品创意与审美验收
+- **Gemini (Google Antigravity)** — 联合创作：整体架构搭建、画报风多字体排版与双主题视觉系统、光学交互动效、GitHub 工程化与 CI 配置
+- **ChatGPT (OpenAI Codex)** — 联合创作：工程稳健性打磨、移动端/窄屏交互细节优化、草稿续页保护与本机离线截图 OCR（`tesseract.js`）
+
+*Built through collaborative human-AI engineering with **Gemini** (Google Antigravity) & **ChatGPT** (OpenAI Codex).*
 
 ---
 

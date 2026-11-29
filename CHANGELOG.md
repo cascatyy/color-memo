@@ -5,6 +5,7 @@ All notable changes to **ColorMemo** are documented in this file.
 ## [3.5.0] - 2026-11-29
 
 ### Added
+- **On-Device Offline OCR (`localOcr.ts`)**: Added privacy-preserving client-side screenshot text extraction powered by lazy-loaded `tesseract.js` WASM with `chi_sim` + `eng` language data, automatic dark-UI inversion preprocessing, and bundled `/ocr/` static assets via `vite.config.ts`.
 - **Editorial Archive Stamp & Proofing Polish**: Added archive receipt stamp feedback on save, card highlight locator, and follow-along completion proof stamp.
 - **Film Sprocket Stage Transitions**: Added animated film-frame advance transitions with sprocket rails when switching Hero showcase scenes.
 - **Persistent Draft Recovery (`MemoDraft`)**: Added IndexedDB `drafts` store (`colormemo-db` v2) and a dog-ear resume card in `SmartNoteBento` to recover unfinished recipes across refreshes.
