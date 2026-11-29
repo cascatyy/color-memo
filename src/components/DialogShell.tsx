@@ -7,25 +7,28 @@ interface DialogShellProps {
   eyebrow?: ReactNode;
   className: string;
   dismiss?: 'any' | 'closerequest';
+  allowDismiss?: () => boolean;
   onClose: () => void;
   children: (close: () => void) => ReactNode;
 }
 
-export function DialogShell({ title, eyebrow, className, dismiss = 'any', onClose, children }: DialogShellProps) {
+export function DialogShell({ title, eyebrow, className, dismiss = 'any', allowDismiss, onClose, children }: DialogShellProps) {
   const headingId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
 
+  const allowRef = useRef(allowDismiss);
+  useEffect(() => { allowRef.current = allowDismiss; }, [allowDismiss]);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    const detach = attachDialogBehaviors(dialog, { onClose: () => onCloseRef.current() });
+    const detach = attachDialogBehaviors(dialog, { onClose: () => onCloseRef.current(), allowDismiss: () => allowRef.current?.() !== false });
     openModalDialog(dialog);
     return detach;
   }, []);
 
-  const close = () => { if (dialogRef.current) void closeTopLayer(dialogRef.current); };
+  const close = () => { if (dialogRef.current && allowRef.current?.() !== false) void closeTopLayer(dialogRef.current); };
 
   return (
     <dialog className={`dialog ${className}`} ref={dialogRef} aria-labelledby={headingId} closedby={dismiss}>

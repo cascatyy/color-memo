@@ -197,6 +197,20 @@ export interface ExtractedMemo {
   note: string;
 }
 
+export interface MemoDraft {
+  id: 'active-new-draft';
+  title: string;
+  sourceApp: SourceApp;
+  category: StyleCategory | 'auto';
+  sourceUrl: string;
+  tags: string[];
+  note: string;
+  coverId: string;
+  images: StoredImage[];
+  groups: ColorParamGroup[];
+  updatedAt: string;
+}
+
 export const MAX_MEMO_IMAGES = 9;
 
 export function isSourceApp(value: unknown): value is SourceApp {

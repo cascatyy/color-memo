@@ -215,7 +215,7 @@ export function InteractiveBackdrop() {
     }
 
     function pointerMove(event: PointerEvent) {
-      if (!event.isPrimary || event.pointerType === 'touch' || !motionAllowed()) return;
+      if (!event.isPrimary || event.pointerType === 'touch' || !motionAllowed() || document.querySelector('dialog[open]')) return;
       cursor.targetX = event.clientX;
       cursor.targetY = event.clientY;
       if (!cursor.glow) {
@@ -227,7 +227,7 @@ export function InteractiveBackdrop() {
     }
 
     function pointerDown(event: PointerEvent) {
-      if (!motionAllowed()) return;
+      if (!motionAllowed() || document.querySelector('dialog[open]')) return;
       ripples.push({ x: event.clientX, y: event.clientY, started: performance.now() });
       wake();
     }

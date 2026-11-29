@@ -1,6 +1,5 @@
 import { inferStyleCategory, MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, type AISettings, type ColorParamGroup, type ExtractedMemo, type SourceApp, type StoredImage } from '../types/memo';
 import { compressImageFile } from '../utils/webPlatform';
-import { extractParamsFromSocialNote } from './aiVision';
 
 type Parameter = [key: string, aliases: string, text?: true];
 const MIXER = 'HSL / 混色器';
@@ -210,6 +209,13 @@ async function fetchPreview(url: string): Promise<SocialPreview | undefined> {
   }
 }
 
+export async function readLinkedNote(url: string) {
+  const preview = await fetchPreview(url);
+  if (!preview || (!preview.title && !preview.description && !preview.images.length)) throw new Error('没有读到笔记内容，可以粘贴原文或直接保存截图。');
+  const text = [preview.title, preview.description].filter(Boolean).join('\n');
+  return { ...parseNoteLocally(text), note: text, sourceUrl: preview.resolvedUrl ?? url, files: await previewFiles(preview) };
+}
+
 async function prepareImages(files: File[]): Promise<StoredImage[]> {
   const results = await Promise.allSettled(files.slice(0, MAX_MEMO_IMAGES).map(file => compressImageFile(file)));
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
@@ -280,7 +286,7 @@ export function createPaletteCover(category: ExtractedMemo['category']): StoredI
   return { id: crypto.randomUUID(), dataUrl: canvas.toDataURL('image/jpeg', 0.88), name: label + ' · 调色封面', width, height, kind: 'palette' };
 }
 
-export async function parseSocialNote(text: string, files: File[], settings: AISettings,
+export async function parseSocialNote(text: string, files: File[], _settings: AISettings,
   onStage: (stage: 1 | 2) => Promise<void> = async () => {}): Promise<ExtractedMemo & { images: StoredImage[] }> {
   const url = noteUrl(text);
   const { hasTitle, ...pasted } = readNote(text);
@@ -300,30 +306,8 @@ export async function parseSocialNote(text: string, files: File[], settings: AIS
   if (fetched.length) local.coverImageIndex = attached.length;
   await onStage(1);
 
-  let aiFailure: unknown;
-  if (settings.apiKey.trim() && (images.length || local.groups.reduce((sum, group) => sum + group.params.length, 0) < 2)) {
-    try {
-      const extracted = await extractParamsFromSocialNote(noteText, images, settings);
-      if (extracted.groups.some(group => group.params.length)) {
-        const hasLocal = local.groups.length > 0;
-        local.groups = mergeGroups(local.groups, extracted.groups);
-        local.category = extracted.category;
-        local.coverImageIndex = extracted.coverImageIndex;
-        if (!hasLocal) local.title = extracted.title;
-        if (local.sourceApp === 'other') local.sourceApp = extracted.sourceApp;
-        local.tags = [...new Set([...local.tags, ...extracted.tags])].slice(0, 8);
-        local.note = [...new Set([local.note, extracted.note].filter(Boolean))].join('\n');
-      }
-    } catch (error) {
-      aiFailure = error;
-    }
-  }
-  if (!local.groups.length) {
-    if (aiFailure instanceof Error) throw aiFailure;
-    if (files.length && !images.length) throw new Error('无法读取所附截图，请重新添加图片或粘贴参数文字。');
-    if (images.length && !settings.apiKey.trim()) throw new Error('识别截图参数需要 API Key，也可以直接粘贴参数文字。');
-    throw new Error(url ? '分享页未提供可读的调色参数，请把笔记正文或评论参数一起粘贴。' : '未识别到调色参数。试试「高光 -20，阴影 +15」这类文字。');
-  }
+  if (files.length && !images.length && !text.trim()) throw new Error('无法读取所附截图，请重新选择图片。');
+  if (!images.length && !text.trim() && !local.groups.length) throw new Error('先添加截图或笔记文字。');
   await onStage(2);
   if (!images.length) {
     const cover = createPaletteCover(local.category);

@@ -1,6 +1,6 @@
 import { openDB, type DBSchema } from 'idb';
 import { SEED_MEMOS } from '../data/seedMemos';
-import { inferStyleCategory, isSourceApp, isStyleCategory, MAX_MEMO_IMAGES, type ColorMemo, type StoredImage } from '../types/memo';
+import { inferStyleCategory, isSourceApp, isStyleCategory, MAX_MEMO_IMAGES, type ColorMemo, type MemoDraft, type StoredImage } from '../types/memo';
 import { blobToDataUrl } from '../utils/webPlatform';
 
 type StoredMemo = Omit<ColorMemo, 'category'> & { category?: ColorMemo['category'] };
@@ -12,6 +12,7 @@ function normalizeMemo(memo: StoredMemo): ColorMemo {
 interface ColorMemoDB extends DBSchema {
   memos: { key: string; value: StoredMemo };
   meta: { key: 'gallery-initialized' | 'last-frame-number'; value: true | number };
+  drafts: { key: 'active-new-draft'; value: MemoDraft };
 }
 
 function addSeedMemos(store: { add(memo: ColorMemo): Promise<string> }, existingIds: string[]) {
@@ -22,10 +23,15 @@ function addSeedMemos(store: { add(memo: ColorMemo): Promise<string> }, existing
 let database: ReturnType<typeof initialize> | undefined;
 
 async function initialize() {
-  const db = await openDB<ColorMemoDB>('colormemo-db', 1, {
-    upgrade(connection) {
-      connection.createObjectStore('memos', { keyPath: 'id' });
-      connection.createObjectStore('meta');
+  const db = await openDB<ColorMemoDB>('colormemo-db', 2, {
+    upgrade(connection, oldVersion) {
+      if (oldVersion < 1) {
+        connection.createObjectStore('memos', { keyPath: 'id' });
+        connection.createObjectStore('meta');
+      }
+      if (!connection.objectStoreNames.contains('drafts')) {
+        connection.createObjectStore('drafts', { keyPath: 'id' });
+      }
     },
   });
 
@@ -110,9 +116,32 @@ export async function toggleFavorite(id: string): Promise<ColorMemo | undefined>
 
 export async function clearAllMemos(): Promise<void> {
   const db = await getDatabase();
-  const tx = db.transaction(['memos', 'meta'], 'readwrite');
+  const tx = db.transaction(['memos', 'meta', 'drafts'], 'readwrite');
   const meta = tx.objectStore('meta');
-  await Promise.all([tx.objectStore('memos').clear(), meta.put(true, 'gallery-initialized'), meta.delete('last-frame-number'), tx.done]);
+  await Promise.all([
+    tx.objectStore('memos').clear(),
+    tx.objectStore('drafts').clear(),
+    meta.put(true, 'gallery-initialized'),
+    meta.delete('last-frame-number'),
+    tx.done,
+  ]);
+}
+
+export async function getActiveDraft(): Promise<MemoDraft | undefined> {
+  const db = await getDatabase();
+  return db.get('drafts', 'active-new-draft');
+}
+
+export async function saveActiveDraft(draft: Omit<MemoDraft, 'id'>): Promise<MemoDraft> {
+  const db = await getDatabase();
+  const record: MemoDraft = { ...draft, id: 'active-new-draft' };
+  await db.put('drafts', record);
+  return record;
+}
+
+export async function clearActiveDraft(): Promise<void> {
+  const db = await getDatabase();
+  await db.delete('drafts', 'active-new-draft');
 }
 
 export async function restoreSeedMemos(): Promise<number> {

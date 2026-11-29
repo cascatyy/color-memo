@@ -1,13 +1,17 @@
-import { Archive, ChevronDown, Download, Moon, Plus, RotateCcw, SlidersHorizontal, Sun, Trash2, Upload } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Aperture, Ellipsis, Download, Moon, Plus, RotateCcw, SlidersHorizontal, Sun, Trash2, Upload } from 'lucide-react';
 import { useMagnetic } from '../utils/magnetic';
+import { useEffect, useRef, useState } from 'react';
+
 
 export type Theme = 'dark' | 'light';
 
 interface HeaderBarProps {
   theme: Theme;
   hasApiKey: boolean;
+  counts: { total: number; categories: number; favorites: number };
   onTheme: () => void;
+  onLibrary: () => void;
+  onDemo: () => void;
   onNew: () => void;
   onSettings: () => void;
   onExport: () => void;
@@ -17,12 +21,12 @@ interface HeaderBarProps {
   busy: boolean;
 }
 
-export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExport, onImport, onRestore, onClear, busy }: HeaderBarProps) {
+export function HeaderBar({ theme, hasApiKey, counts, onTheme, onDemo, onLibrary, onNew, onSettings, onExport, onImport, onRestore, onClear, busy }: HeaderBarProps) {
+  const magnet = useMagnetic();
+  const libraryMagnet = useMagnetic();
   const dataMenu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
   const [scrolled, setScrolled] = useState(false);
-  const themeMagnet = useMagnetic();
-  const importMagnet = useMagnetic();
 
   useEffect(() => {
     const syncScroll = () => setScrolled(window.scrollY > 24);
@@ -61,26 +65,23 @@ export function HeaderBar({ theme, hasApiKey, onTheme, onNew, onSettings, onExpo
           <span className="brand-issue">ISSUE № 01 / 影像调色志</span>
         </div>
         <div className="header-actions">
+          <button type="button" className="library-shortcut magnetic-button" {...libraryMagnet} onClick={onLibrary}>配方库</button>
           <details className="backup-menu" ref={dataMenu}>
-            <summary className="button button-quiet header-control" aria-label="备份管理" title="备份管理" ref={summary}>
-              <Archive size={15} /><span>备份</span><ChevronDown className="menu-chevron" size={12} />
+            <summary className="button button-quiet header-control" aria-label="更多" title="更多" ref={summary}>
+              <Ellipsis size={19} /><span>更多</span>
             </summary>
             <div className="backup-options">
+              <p className="menu-counts">{counts.total} 条配方 · {counts.categories} 种风格 · {counts.favorites} 条收藏</p>
+              <button type="button" onClick={() => backupAction(onDemo)}><Aperture size={15} />调色效果演示</button>
+              <button type="button" onClick={() => backupAction(onTheme)}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}{theme === "dark" ? "切换到纸本模式" : "切换到暗房模式"}</button>
+              <button type="button" onClick={() => backupAction(onSettings)}><SlidersHorizontal size={15} />云端识图设置{hasApiKey && " · 已配置"}</button>
               <button type="button" disabled={busy} onClick={() => backupAction(onExport)}><Download size={15} />导出备份包</button>
               <button type="button" disabled={busy} onClick={() => backupAction(onImport)}><Upload size={15} />导入恢复备份</button>
               <button type="button" disabled={busy} onClick={() => backupAction(onRestore)}><RotateCcw size={15} />恢复示例</button>
               <button type="button" className="danger-text" disabled={busy} onClick={() => backupAction(onClear)}><Trash2 size={15} />清空备忘录</button>
             </div>
           </details>
-          <button type="button" className="button button-quiet header-control" onClick={onSettings} aria-label={hasApiKey ? 'API 设置（已配置密钥）' : 'API 设置'} title={hasApiKey ? 'API 设置（已配置密钥）' : 'API 设置'}>
-            <SlidersHorizontal size={16} /><span>API 设置</span>{hasApiKey && <i className="api-dot" aria-hidden="true" />}
-          </button>
-          <button type="button" className="icon-button theme-toggle magnetic-button" {...themeMagnet} onClick={onTheme} aria-label={theme === 'dark' ? '切换到纸本模式' : '切换到暗房模式'} title={theme === 'dark' ? 'Editorial Paper · 纸本' : 'Velvet Darkroom · 暗房'}>
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={16} />}
-          </button>
-          <button type="button" className="button button-primary new-memo magnetic-button" {...importMagnet} aria-label="贴入截图" onClick={onNew}>
-            <Plus size={17} /><span>贴入截图</span><kbd className="cta-kbd">Ctrl+V</kbd>
-          </button>
+          <button type="button" className="button button-primary new-memo magnetic-button" {...magnet} onClick={onNew}><Plus size={17} /><span>新建配方</span></button>
         </div>
       </div>
     </header>

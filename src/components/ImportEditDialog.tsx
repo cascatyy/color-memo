@@ -1,43 +1,94 @@
 import { Aperture, ImagePlus, Images, LoaderCircle, Plus, Trash2, Upload, X, ZoomIn } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { SEED_MEMOS } from '../data/seedMemos';
-import { extractParamsFromImages, simulateSmartExtraction } from '../services/aiVision';
-import { createPaletteCover } from '../services/socialNoteParser';
-import { MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, inferStyleCategory, isSourceApp, isStyleCategory, type AISettings, type ColorMemo, type ColorParamGroup, type SourceApp, type StoredImage, type StyleCategory } from '../types/memo';
+import { extractParamsFromImages } from '../services/aiVision';
+import { clearActiveDraft, saveActiveDraft } from '../services/db';
+import { createPaletteCover, parseNoteLocally, readLinkedNote } from '../services/socialNoteParser';
+import { MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, inferStyleCategory, isSourceApp, isStyleCategory, type AISettings, type ColorMemo, type ColorParamGroup, type ExtractedMemo, type MemoDraft, type SourceApp, type StoredImage, type StyleCategory } from '../types/memo';
 import { compressImageFile } from '../utils/webPlatform';
 import { DialogShell } from './DialogShell';
 import { ImageLightbox } from './ImageLightbox';
 import { ParamBadge } from './ParamBadge';
 
 interface ImportEditDialogProps {
+  initialText?: string;
+  isSampleInit?: boolean;
+  draft?: MemoDraft;
   memo?: ColorMemo;
   pastedFiles: File[];
   consumePastedFiles: (count: number) => void;
   settings: AISettings;
+  onDraftChange?: (draft: MemoDraft | undefined) => void;
   onClose: () => void;
   onSave: (memo: ColorMemo) => Promise<void>;
 }
 
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 const splitTags = (text: string) => text.split(/[,，、\n]+/).map(tag => tag.trim().replace(/^#+/, '').trim()).filter(Boolean);
+const normParamKey = (key: string) => key.trim().toLowerCase();
 
-export function ImportEditDialog({ memo, pastedFiles, consumePastedFiles, settings, onClose, onSave }: ImportEditDialogProps) {
+export function ImportEditDialog({ initialText = '', isSampleInit = false, draft, memo, pastedFiles, consumePastedFiles, settings, onDraftChange, onClose, onSave }: ImportEditDialogProps) {
+  const [initial] = useState(() => !memo && !draft && initialText.trim() ? parseNoteLocally(initialText) : undefined);
   const [memoId] = useState(() => memo?.id ?? crypto.randomUUID());
-  const [title, setTitle] = useState(memo?.title ?? '');
-  const [sourceApp, setSourceApp] = useState<SourceApp>(memo?.sourceApp ?? 'other');
-  const [category, setCategory] = useState<StyleCategory | 'auto'>(memo?.category ?? 'auto');
-  const [tags, setTags] = useState(memo?.tags ?? []);
+  const [title, setTitle] = useState(memo?.title ?? draft?.title ?? initial?.title ?? '');
+  const [sourceApp, setSourceApp] = useState<SourceApp>(memo?.sourceApp ?? draft?.sourceApp ?? initial?.sourceApp ?? 'other');
+  const [category, setCategory] = useState<StyleCategory | 'auto'>(memo?.category ?? draft?.category ?? initial?.category ?? 'auto');
+  const [tags, setTags] = useState(memo?.tags ?? draft?.tags ?? initial?.tags ?? []);
   const [tagText, setTagText] = useState('');
-  const [note, setNote] = useState(memo?.note ?? '');
-  const [groups, setGroups] = useState<ColorParamGroup[]>(memo?.groups ?? []);
-  const [images, setImages] = useState<StoredImage[]>(memo?.images ?? []);
-  const [coverId, setCoverId] = useState(memo?.coverImageId ?? '');
-  const [previewId, setPreviewId] = useState(memo?.coverImageId ?? '');
+  const [note, setNote] = useState(memo?.note ?? draft?.note ?? initialText);
+  const [groups, setGroups] = useState<ColorParamGroup[]>(memo?.groups ?? draft?.groups ?? initial?.groups ?? []);
+  const [images, setImages] = useState<StoredImage[]>(memo?.images ?? draft?.images ?? []);
+  const [coverId, setCoverId] = useState(memo?.coverImageId ?? draft?.coverId ?? draft?.images[0]?.id ?? '');
+  const [previewId, setPreviewId] = useState(memo?.coverImageId ?? draft?.coverId ?? draft?.images[0]?.id ?? '');
   const [lightbox, setLightbox] = useState(false);
-  const [working, setWorking] = useState<'demo' | 'ai' | 'save' | null>(null);
+  const [working, setWorking] = useState<'ai' | 'link' | 'save' | null>(null);
   const [processing, setProcessing] = useState(0);
   const [status, setStatus] = useState<{ text: string; error?: boolean }>();
+  const [sourceUrl, setSourceUrl] = useState(memo?.sourceUrl ?? draft?.sourceUrl ?? initial?.sourceUrl ?? '');
+  const [linkEdited, setLinkEdited] = useState(Boolean(draft?.sourceUrl));
+  const [sample, setSample] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const [candidate, setCandidate] = useState<ExtractedMemo>();
+  const allowExit = useRef(false);
+  const draftCleared = useRef(false);
+  const snapshot = JSON.stringify([title, sourceApp, category, tags, tagText, note, groups, images.map(i => i.id), coverId, sourceUrl]);
+  const original = useRef(snapshot);
   const formId = useId();
+
+  useEffect(() => {
+    if (memo || draftCleared.current) return;
+    if (isSampleInit && snapshot === original.current) return;
+    const hasContent = Boolean(
+      title.trim() || note.trim() || sourceUrl.trim() || tags.length || tagText.trim() ||
+      images.length || groups.some(g => g.params.some(p => p.key.trim() || p.value.trim())),
+    );
+    if (!hasContent) return;
+    const timer = setTimeout(() => {
+      if (draftCleared.current) return;
+      void saveActiveDraft({
+        title,
+        sourceApp,
+        category,
+        sourceUrl,
+        tags: [...new Set([...tags, ...splitTags(tagText)])],
+        note,
+        coverId,
+        images,
+        groups,
+        updatedAt: new Date().toISOString(),
+      }).then(saved => {
+        if (!draftCleared.current) onDraftChange?.(saved);
+      }).catch(() => {});
+    }, 380);
+    return () => clearTimeout(timer);
+  }, [memo, isSampleInit, snapshot, title, sourceApp, category, sourceUrl, tags, tagText, note, coverId, images, groups, onDraftChange]);
+  function allowDismiss() {
+    if (allowExit.current) return true;
+    if (working === 'save') return false;
+    if (snapshot === original.current && !processing && !working && !candidate) return true;
+    setDiscard(true);
+    return false;
+  }
   const uploadRef = useRef<HTMLInputElement>(null);
   const mounted = useRef(false);
   const request = useRef<AbortController | null>(null);
@@ -77,12 +128,13 @@ export function ImportEditDialog({ memo, pastedFiles, consumePastedFiles, settin
       const results = await Promise.allSettled(selected.map(file => compressImageFile(file)));
       if (!mounted.current) return;
       const additions = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
-      const failed = selected.length - additions.length;
+      const failures = selected.filter((_, index) => results[index].status === 'rejected');
+      const failed = failures.length;
       reserved.current -= failed;
       setProcessing(count => count - selected.length);
       if (additions.length) updateImages([...currentImages.current, ...additions]);
       if (failed || selected.length < imageFiles.length) {
-        const parts = [failed ? `${failed} 张图片无法读取。` : '', selected.length < imageFiles.length ? '已达到 9 张图片上限。' : ''];
+        const parts = [failed ? '无法读取 ' + failures.map(file => file.name).join('、') + '。' : '', selected.length < imageFiles.length ? '已达到 9 张图片上限。' : ''];
         setStatus({ text: parts.join(''), error: true });
       }
     });
@@ -101,38 +153,54 @@ export function ImportEditDialog({ memo, pastedFiles, consumePastedFiles, settin
     updateImages(next);
   }
 
-  async function extract(demo: boolean) {
-    let inputs = currentImages.current;
-    if (demo && !inputs.length) {
-      inputs = [{ ...SEED_MEMOS[1].images[0], id: crypto.randomUUID() }];
-      reserved.current = 1;
-      updateImages(inputs);
-    }
+  async function extract() {
     const abort = new AbortController();
     request.current = abort;
-    setWorking(demo ? 'demo' : 'ai');
+    setWorking('ai');
     setStatus(undefined);
     try {
-      const result = demo ? await simulateSmartExtraction(inputs) : await extractParamsFromImages(inputs, settings, abort.signal);
+      const result = await extractParamsFromImages(currentImages.current, settings, abort.signal);
       if (!mounted.current || abort.signal.aborted) return;
-      setTitle(result.title);
-      setSourceApp(result.sourceApp);
-      setCategory(result.category);
-      setTags(result.tags);
-      setTagText('');
-      setGroups(result.groups);
-      setNote(result.note);
-      const chosenCover = inputs[result.coverImageIndex]?.id;
-      if (chosenCover && currentImages.current.some(image => image.id === chosenCover)) {
-        setCoverId(chosenCover);
-        setPreviewId(chosenCover);
-      }
-      setStatus({ text: demo ? '演示配方已填入，可以逐项校准。' : '识别完成，请对照原图核对参数。' });
+      setCandidate(result);
+      setStatus({ text: result.groups.some(g => g.params.length) ? '识别完成，请核对候选值。' : '未找到可用参数，仍可保存原图。' });
     } catch (error) {
       if (mounted.current && !abort.signal.aborted) setStatus({ text: errorText(error, '识别失败，请重试。'), error: true });
     } finally {
-      if (mounted.current && !abort.signal.aborted) setWorking(null);
+      if (mounted.current && request.current === abort) setWorking(null);
     }
+  }
+
+  async function readLink() {
+    setWorking('link');
+    try {
+      const result = await readLinkedNote(sourceUrl.trim());
+      if (!mounted.current) return;
+      setCandidate(result);
+      if (result.files.length) appendFiles(result.files);
+      setStatus({text: '已读取原笔记，可以核对并补入空白项。'});
+    } catch (error) {
+      if (mounted.current) setStatus({text: errorText(error, '读取失败，可以粘贴原文。'), error: true});
+    } finally {
+      if (mounted.current) setWorking(null);
+    }
+  }
+
+  function readText() {
+    const result = parseNoteLocally(note);
+    setCandidate(result);
+    setStatus({ text: result.groups.length ? '请核对候选值后采用。' : '未找到可用参数，原文可以直接保存。' });
+  }
+
+  function adopt(group: ColorParamGroup, param: ColorParamGroup['params'][number]) {
+    const targetKey = normParamKey(param.key);
+    setGroups(previous => {
+      const existing = previous.find(g => g.params.some(p => normParamKey(p.key) === targetKey));
+      if (existing) return previous.map(g => g !== existing ? g : { ...g, params: g.params.map(p => normParamKey(p.key) === targetKey ? { ...p, value: param.value, hint: param.hint ?? p.hint } : p) });
+      const target = previous.find(g => g.groupName.trim().toLowerCase() === group.groupName.trim().toLowerCase());
+      return target ? previous.map(g => g === target ? { ...g, params: [...g.params, param] } : g)
+        : [...previous, { ...group, params: [param] }];
+    });
+    setCandidate(previous => previous && { ...previous, groups: previous.groups.map(g => ({ ...g, params: g.params.filter(p => p.id !== param.id && normParamKey(p.key) !== targetKey) })).filter(g => g.params.length) });
   }
 
   function fillTemplate() {
@@ -168,24 +236,44 @@ export function ImportEditDialog({ memo, pastedFiles, consumePastedFiles, settin
       params: group.params.filter(param => param.value.trim())
         .map(param => ({ ...param, key: param.key.trim(), value: param.value.trim() })),
     })).filter(group => group.params.length);
-    if (!title.trim() || cleaned.some(group => !group.groupName || group.params.some(param => !param.key))) {
-      setStatus({ text: '请填写标题，以及有数值的参数名称和分组名称。', error: true });
+    if (!images.some(image => image.kind !== 'palette') && !note.trim() && !cleaned.length) {
+      setStatus({ text: '先添加一张截图、一段笔记或一项参数。', error: true });
+      return;
+    }
+    const link = sourceUrl.trim() || (!linkEdited ? parseNoteLocally(note).sourceUrl : undefined);
+    if (link && (!URL.canParse(link) || !['http:', 'https:'].includes(new URL(link).protocol))) {
+      setStatus({text: '原笔记链接需要以 http 或 https 开头。', error: true}); return;
+    }
+    if (cleaned.some(group => !group.groupName || group.params.some(param => !param.key))) {
+      setStatus({ text: '请填写有数值的参数名称和分组名称。', error: true });
       return;
     }
 
     setWorking('save');
     const now = new Date().toISOString();
     try {
-      const metadata = { title: title.trim(), sourceApp, tags: [...new Set([...tags, ...splitTags(tagText)])], note: note.trim() };
+      const fallbackTitle = (images.length ? '截图配方' : '调色配方') + ' · ' + new Intl.DateTimeFormat('zh-CN', {month: 'long', day: 'numeric'}).format(new Date());
+      const metadata = { title: title.trim() || fallbackTitle, sourceApp, tags: [...new Set([...tags, ...splitTags(tagText)])], note: note.trim() };
       const style = category === 'auto' ? inferStyleCategory(metadata) : category;
       const palette = memo && memo.category !== style && images.some(image => image.kind === 'palette') ? createPaletteCover(style) : undefined;
+      const finalImages = palette ? images.map(image => image.kind === 'palette' ? { ...palette, id: image.id } : image) : [...images];
+      if (!finalImages.length) {
+        const cover = createPaletteCover(style);
+        if (cover) finalImages.push(cover);
+      }
       await onSave({
         id: memoId, frameCode: memo?.frameCode ?? '',
-        ...metadata, category: style, sourceUrl: memo?.sourceUrl,
-        coverImageId: coverId, images: palette ? images.map(image => image.kind === 'palette' ? { ...palette, id: image.id } : image) : images,
+        ...metadata, category: style, sourceUrl: link,
+        coverImageId: coverId || finalImages[0]?.id || '', images: finalImages,
         groups: cleaned,
         favorite: memo?.favorite ?? false, createdAt: memo?.createdAt ?? now, updatedAt: now,
       });
+      if (!memo) {
+        draftCleared.current = true;
+        await clearActiveDraft().catch(() => {});
+        onDraftChange?.(undefined);
+      }
+      allowExit.current = true;
       close();
     } catch (error) {
       setStatus({ text: errorText(error, '保存失败，请重试。'), error: true });
@@ -195,7 +283,7 @@ export function ImportEditDialog({ memo, pastedFiles, consumePastedFiles, settin
 
   const busy = working !== null;
   return (
-    <DialogShell title={memo ? '编辑调色备忘录' : '新建调色备忘录'} eyebrow={<>{memo && <span>{memo.frameCode}</span>}<span>调色工作台</span></>} className="edit-dialog" dismiss="closerequest" onClose={onClose}>
+    <DialogShell title={memo ? '编辑配方' : '新建配方'} className="edit-dialog" dismiss="closerequest" onClose={onClose} allowDismiss={allowDismiss}>
       {close => <>
         <div className="dialog-scroll workbench-layout">
           <div className="workbench-images">
@@ -215,17 +303,41 @@ export function ImportEditDialog({ memo, pastedFiles, consumePastedFiles, settin
               </div>
             </>}
             <UploadZone uploadRef={uploadRef} appendFiles={appendFiles} compact={Boolean(preview)} disabled={busy || images.length + processing >= MAX_MEMO_IMAGES} processing={processing} />
-            <div className="extract-actions">
-              <button type="button" className="button button-primary" disabled={busy || !!processing || !images.length} onClick={() => void extract(false)}>{working === 'ai' ? <LoaderCircle className="spin" size={16} /> : <Aperture size={16} />}{working === 'ai' ? '正在识别截图…' : 'AI 识别截图参数'}</button>
-              <button type="button" className="button button-quiet" disabled={busy || !!processing} onClick={() => void extract(true)}>{working === 'demo' ? <LoaderCircle className="spin" size={16} /> : <ImagePlus size={16} />}{working === 'demo' ? '正在生成演示…' : '演示识图效果'}</button>
-              <p className="field-hint">可直接试用演示。实际识图使用 API 设置中的服务。</p>
-            </div>
+            <details className="cloud-options"><summary>云端识图与示例</summary>
+              <p>云端识图会将当前 {images.length} 张图片发送至 {settings.baseUrl || '所配置的服务'}。{!settings.apiKey && '可在「更多」中配置密钥。'}</p>
+              <button type="button" className="button button-quiet" disabled={busy || !!processing || !images.length || !settings.apiKey} onClick={() => void extract()}><Aperture size={16} />{working === 'ai' ? '正在识别…' : '发送图片并识别'}</button>
+              {working === 'ai' && <button type="button" className="button button-quiet" onClick={() => {request.current?.abort(); setWorking(null); setStatus({text: '已取消识别，草稿已保留。'});}}>取消识别</button>}
+              <button type="button" className="button button-quiet" onClick={() => setSample(true)}><ImagePlus size={16} />试用示例</button>
+            </details>
           </div>
 
           <form className="workbench-form" id={formId} onSubmit={event => void submit(event, close)}>
             <fieldset disabled={busy}>
-              <legend className="section-heading">校准配方</legend>
-              <label className="field">标题<input value={title} maxLength={120} required placeholder="例如：镰仓海风 · 清透日系" onChange={event => setTitle(event.target.value)} /></label>
+              <legend className="section-heading">配方内容</legend>
+              <label className="field">笔记原文<textarea rows={3} placeholder="粘贴教程文字，例如：高光 -23，阴影 +17" value={note} onChange={event => setNote(event.target.value)} /></label>
+              <button type="button" className="button button-quiet" disabled={!note.trim()} onClick={readText}>从文字整理参数</button>
+              {candidate && <section className="candidate-box"><h2>核对识别结果</h2>
+                <p>{candidate.title} · {SOURCE_APP_META[candidate.sourceApp].label} · {STYLE_CATEGORY_META[candidate.category].label}</p>
+                {candidate.note && candidate.note !== note && <p>{candidate.note}</p>}
+                {!candidate.groups.length && <p>没有待采用的参数。</p>}
+                {candidate.groups.flatMap(g => g.params.map(p => {
+                  const current = groups.flatMap(group => group.params).find(row => normParamKey(row.key) === normParamKey(p.key))?.value;
+                  return <div key={p.id}><span>{p.key} <b>{p.value}</b>{current && <small>已填 {current}</small>}</span><button type="button" className="button button-quiet" onClick={() => adopt(g,p)}>采用</button></div>;
+                }))}
+                <button type="button" className="button button-quiet" onClick={() => {
+                  candidate.groups.forEach(g => g.params.forEach(p => {
+                    if (!groups.some(group => group.params.some(row => normParamKey(row.key) === normParamKey(p.key) && row.value.trim()))) adopt(g, p);
+                  }));
+                  if (!title.trim()) setTitle(candidate.title);
+                  if (category === 'auto') setCategory(candidate.category);
+                  if (sourceApp === 'other') setSourceApp(candidate.sourceApp);
+                  if (!sourceUrl.trim() && candidate.sourceUrl) setSourceUrl(candidate.sourceUrl);
+                  if (!tags.length) setTags(candidate.tags);
+                  if (!note.trim()) setNote(candidate.note);
+                }}>补入空白项</button>
+                <button type="button" className="button button-quiet" onClick={() => setCandidate(undefined)}>收起结果</button>
+              </section>}
+              <label className="field">标题<input value={title} maxLength={120} placeholder="选填，留空后自动命名" onChange={event => setTitle(event.target.value)} /></label>
               <div className="source-picker">
                 <label className="field">调色软件<select value={sourceApp} onChange={event => { if (isSourceApp(event.target.value)) setSourceApp(event.target.value); }}>
                   {Object.entries(SOURCE_APP_META).map(([id, meta]) => <option key={id} value={id}>{meta.label}</option>)}
@@ -268,14 +380,45 @@ export function ImportEditDialog({ memo, pastedFiles, consumePastedFiles, settin
                 })}
                 <button type="button" className="button button-quiet add-row" onClick={() => updateGroup(group.id, item => ({ ...item, params: [...item.params, { id: crypto.randomUUID(), key: '', value: '' }] }))}><Plus size={14} />添加参数</button>
               </section>)}
-              <label className="field">拍摄与调色笔记<textarea rows={4} placeholder="记录适用光线、操作顺序或滤镜配方…" value={note} onChange={event => setNote(event.target.value)} /></label>
+              <label className="field">原笔记链接<input value={sourceUrl} type="url" placeholder="https://" onChange={event => { setLinkEdited(true); setSourceUrl(event.target.value); }} /></label>
+              {/^https?:\/\/(?:[\w-]+\.)*(?:xhslink\.com|xiaohongshu\.com|douyin\.com|iesdouyin\.com)(?:[/?#]|$)/i.test(sourceUrl.trim()) && <button type="button" className="button button-quiet" onClick={() => void readLink()}>{working === 'link' ? '正在读取…' : '从链接读取笔记'}</button>}
             </fieldset>
           </form>
         </div>
         <footer className="dialog-footer workbench-footer">
           <p className={`dialog-status${status?.error ? ' danger-text' : ''}`} role="status">{status?.text}</p>
-          <div className="footer-actions"><button type="button" className="button button-quiet" onClick={close}>取消</button><button type="submit" className="button button-primary" form={formId} disabled={busy || !!processing}>{working === 'save' ? '保存中…' : '保存备忘录'}</button></div>
+          <div className="footer-actions"><button type="button" className="button button-quiet" onClick={close}>取消</button><button type="submit" className="button button-primary" form={formId} disabled={busy || !!processing}>{working === 'save' ? '保存中…' : '保存配方'}</button></div>
         </footer>
+        {discard && <DialogShell title={memo ? '放弃未保存的修改？' : '暂存草稿还是放弃修改？'} className="confirm-dialog" dismiss="closerequest" onClose={() => setDiscard(false)}>
+          {back => <>
+            {!memo && <div className="dialog-scroll confirm-body"><p>选择「暂存草稿」后，随时可在首页草稿续页卡一键找回当前截图、原文与参数校准。</p></div>}
+            <div className="dialog-footer footer-actions">
+              <button type="button" className="button button-primary" onClick={back}>继续编辑</button>
+              {!memo && <button type="button" className="button button-quiet" onClick={async () => {
+                const saved = await saveActiveDraft({
+                  title, sourceApp, category, sourceUrl,
+                  tags: [...new Set([...tags, ...splitTags(tagText)])],
+                  note, coverId, images, groups, updatedAt: new Date().toISOString(),
+                }).catch(() => undefined);
+                if (saved) onDraftChange?.(saved);
+                allowExit.current = true;
+                close();
+              }}>暂存草稿</button>}
+              <button type="button" className="button button-quiet danger-text" onClick={() => {
+                if (!memo) {
+                  draftCleared.current = true;
+                  void clearActiveDraft().catch(() => {});
+                  onDraftChange?.(undefined);
+                }
+                allowExit.current = true;
+                close();
+              }}>{memo ? '放弃修改' : '放弃草稿'}</button>
+            </div>
+          </>}
+        </DialogShell>}
+        {sample && <DialogShell title={SEED_MEMOS[1].title} className="confirm-dialog" onClose={() => setSample(false)}>
+          {back => <div className="dialog-scroll confirm-body"><img className="sample-photo" src={SEED_MEMOS[1].images[0].dataUrl} alt={SEED_MEMOS[1].title} /><p>{SEED_MEMOS[1].note}</p>{SEED_MEMOS[1].groups.flatMap(g => g.params.map(p => <ParamBadge key={p.id} label={p.key} value={p.value} />))}<p><button className="button button-primary" onClick={back}>返回草稿</button></p></div>}
+        </DialogShell>}
         {lightbox && preview && <ImageLightbox images={images} index={previewIndex} onIndex={index => setPreviewId(images[index].id)} onClose={() => setLightbox(false)} />}
       </>}
     </DialogShell>

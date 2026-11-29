@@ -43,26 +43,20 @@ async function waitForDialogAnimations(dialog: HTMLDialogElement): Promise<void>
 
 export async function closeTopLayer(dialog: HTMLDialogElement): Promise<void> {
   if (!dialog.open || dialog.hasAttribute('data-closing')) return;
-  if (window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay()) {
-    dialog.close();
-    return;
-  }
-
   dialog.setAttribute('data-closing', '');
   await waitForDialogAnimations(dialog);
   if (dialog.open) dialog.close();
 }
 
-export function attachDialogBehaviors(dialog: HTMLDialogElement, options: { onClose?: () => void } = {}): () => void {
+export function attachDialogBehaviors(dialog: HTMLDialogElement, options: { onClose?: () => void; allowDismiss?: () => boolean } = {}): () => void {
   let active = true;
   const cancel = (event: Event) => {
     event.preventDefault();
-    void closeTopLayer(dialog);
+    if (options.allowDismiss?.() !== false) void closeTopLayer(dialog);
   };
-  const closed = async () => {
+  const closed = () => {
     dialog.returnValue = '';
     dialog.removeAttribute('data-closing');
-    await waitForDialogAnimations(dialog);
     if (active && !dialog.open) options.onClose?.();
   };
   dialog.addEventListener('cancel', cancel);
@@ -80,7 +74,7 @@ export function attachDialogBehaviors(dialog: HTMLDialogElement, options: { onCl
   const pointerUp = (event: PointerEvent) => {
     if (event.pointerId !== outsidePointer) return;
     outsidePointer = undefined;
-    if (isOutside(event)) void closeTopLayer(dialog);
+    if (isOutside(event) && options.allowDismiss?.() !== false) void closeTopLayer(dialog);
   };
   const pointerCancel = (event: PointerEvent) => {
     if (event.pointerId === outsidePointer) outsidePointer = undefined;

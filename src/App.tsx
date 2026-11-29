@@ -7,14 +7,14 @@ import { FollowAlongDialog } from './components/FollowAlongDialog';
 import { HeaderBar, type Theme } from './components/HeaderBar';
 import { HeroSplitStage } from './components/HeroSplitStage';
 import { ImportEditDialog } from './components/ImportEditDialog';
+import { SmartNoteBento } from './components/SmartNoteBento';
+import { useSpotlight } from './utils/pointerPosition';
 import { InteractiveBackdrop } from './components/InteractiveBackdrop';
 import { MemoCard } from './components/MemoCard';
 import { SlidingTabs } from './components/SlidingTabs';
-import { SmartNoteBento } from './components/SmartNoteBento';
 import { loadAISettings, saveAISettings } from './services/aiVision';
-import { clearAllMemos, deleteMemo, exportBackupJson, getAllMemos, importBackupJson, restoreSeedMemos, saveMemo, toggleFavorite } from './services/db';
-import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo, type ExtractedMemo, type StoredImage } from './types/memo';
-import { useSpotlight } from './utils/pointerPosition';
+import { clearActiveDraft, clearAllMemos, deleteMemo, exportBackupJson, getActiveDraft, getAllMemos, importBackupJson, restoreSeedMemos, saveMemo, toggleFavorite } from './services/db';
+import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo, type MemoDraft } from './types/memo';
 import { formatMemo, imageFilesFromClipboard, runWithViewTransition } from './utils/webPlatform';
 
 const THEME_KEY = 'colormemo-theme';
@@ -37,8 +37,10 @@ function matches(memo: ColorMemo, terms: string[]) {
   return terms.every(term => searchable.includes(term));
 }
 
-interface Workbench { memo?: ColorMemo; pastedFiles: File[] }
-interface Notice { text: string; error: boolean; id: number; memo?: ColorMemo }
+interface Workbench { fromClip?: boolean; initialText?: string; isSampleInit?: boolean; draft?: MemoDraft; memo?: ColorMemo; pastedFiles: File[] }
+interface Notice { text: string; error: boolean; id: number }
+interface ArchiveReceipt { id: string; seq: number }
+interface CardHighlight { id: string; seq: number }
 const densityOptions = [
   { id: 'comfortable', label: <><LayoutGrid size={15} /><span>画报特辑</span></>, title: '画报特辑' },
   { id: 'compact', label: <><List size={16} /><span>紧凑底片</span></>, title: '紧凑底片' },
@@ -96,10 +98,24 @@ export default function App() {
   const importRef = useRef<HTMLInputElement>(null);
   const backupBusy = useRef(false);
   const favoriteQueue = useRef(new Set<string>());
+  const [clipText, setClipText] = useState('');
+  const [clipFiles, setClipFiles] = useState<File[]>([]);
   const spotlight = useSpotlight();
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [favorites, setFavorites] = useState(false);
+  const [savedDraft, setSavedDraft] = useState<MemoDraft>();
+  const [receipt, setReceipt] = useState<ArchiveReceipt>();
+  const [cardHighlight, setCardHighlight] = useState<CardHighlight>();
+  const receiptSeq = useRef(0);
+  const highlightSeq = useRef(0);
+  const lastSaved = receipt ? memos.find(memo => memo.id === receipt.id) : undefined;
 
   const notify = useCallback((text: string, error = false) => setToast({ text, error, id: ++toastIndex.current }), []);
-  const refresh = useCallback(async () => { setMemos(await getAllMemos()); }, []);
+  const refresh = useCallback(async () => {
+    const [allMemos, draft] = await Promise.all([getAllMemos(), getActiveDraft().catch(() => undefined)]);
+    setMemos(allMemos);
+    setSavedDraft(draft);
+  }, []);
   const load = useCallback(async () => {
     setLoadFailed(false);
     setLoaded(false);
@@ -119,9 +135,17 @@ export default function App() {
     if (!toast || (holdToast && closingToast !== toast.id)) return;
     const timeout = closingToast === toast.id
       ? setTimeout(() => setToast(current => current?.id === toast.id ? undefined : current), 280)
-      : setTimeout(() => setClosingToast(toast.id), toast.memo ? 9000 : 3600);
+      : setTimeout(() => setClosingToast(toast.id), 3600);
     return () => clearTimeout(timeout);
   }, [toast, holdToast, closingToast]);
+
+  useEffect(() => {
+    if (!cardHighlight) return;
+    const timer = setTimeout(() => {
+      setCardHighlight(current => current?.seq === cardHighlight.seq ? undefined : current);
+    }, 2400);
+    return () => clearTimeout(timer);
+  }, [cardHighlight]);
 
   useEffect(() => {
     if (search === query) return;
@@ -135,8 +159,12 @@ export default function App() {
       if (event.defaultPrevented || !clipboard) return;
       const files = imageFilesFromClipboard(clipboard);
       if (!files.length) return;
+      const modals = document.querySelectorAll('dialog[open]');
+      if (modals.length && !modals[modals.length - 1].classList.contains('edit-dialog')) return;
       event.preventDefault();
-      setWorkbench(previous => ({ ...previous, pastedFiles: [...(previous?.pastedFiles ?? []), ...files] }));
+      setWorkbench(previous => previous
+        ? { ...previous, pastedFiles: [...previous.pastedFiles, ...files] }
+        : { fromClip: true, initialText: clipText, pastedFiles: [...clipFiles, ...files] });
     };
     const keydown = (event: KeyboardEvent) => {
       if (event.key !== '/' || event.ctrlKey || event.altKey || event.metaKey || event.isComposing ||
@@ -148,7 +176,7 @@ export default function App() {
     window.addEventListener('paste', paste);
     window.addEventListener('keydown', keydown);
     return () => { window.removeEventListener('paste', paste); window.removeEventListener('keydown', keydown); };
-  }, []);
+  }, [clipFiles, clipText]);
 
   const consumePastedFiles = useCallback((count: number) => {
     setWorkbench(previous => previous && { ...previous, pastedFiles: previous.pastedFiles.slice(count) });
@@ -162,24 +190,6 @@ export default function App() {
       try { localStorage.setItem(THEME_KEY, next); }
       catch { notify('浏览器无法保存主题偏好。', true); }
     }, null, true);
-  }
-
-  async function saveSocialMemo(result: ExtractedMemo & { images: StoredImage[] }) {
-    const { coverImageIndex, ...data } = result;
-    const now = new Date().toISOString();
-    const memo = await saveMemo({
-      ...data, id: crypto.randomUUID(), frameCode: '',
-      coverImageId: data.images[coverImageIndex]?.id ?? data.images[0]?.id ?? '',
-      favorite: false, createdAt: now, updatedAt: now,
-    });
-    const count = memo.groups.reduce((total, group) => total + group.params.length, 0);
-    runWithViewTransition(() => {
-      setMemos(previous => [memo, ...previous]);
-      setCategory(memo.category);
-      setFilter('all');
-      setSearch(''); setQuery('');
-      setToast({ text: `已归入「${STYLE_CATEGORY_META[memo.category].label}」 · 提取 ${count} 项参数`, error: false, id: ++toastIndex.current, memo });
-    });
   }
 
   async function copyRecipe(memo: ColorMemo) {
@@ -230,17 +240,21 @@ export default function App() {
     });
   }
 
-  const openNew = () => setWorkbench({ pastedFiles: [] });
-  const favoriteCount = memos.filter(memo => memo.favorite).length;
+  function openClip() {
+    setWorkbench({ fromClip: true, initialText: clipText, pastedFiles: [...clipFiles] });
+  }
+  const openNew = openClip;
+  const stats = [['配方归档', memos.length], ['风格分类', new Set(memos.map(m => m.category)).size], ['灵感收藏', memos.filter(m => m.favorite).length]] as const;
+
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const visible = memos.filter(memo => (category === 'all' || category === memo.category) &&
-    (filter === 'all' || (filter === 'favorites' ? memo.favorite : memo.sourceApp === filter)) && matches(memo, terms));
-  const isFiltered = filter !== 'all' || category !== 'all' || Boolean(query.trim());
-  const stats = [['配方归档', memos.length], ['风格分类', new Set(memos.map(memo => memo.category)).size], ['灵感收藏', favoriteCount]] as const;
+    (!favorites || memo.favorite) && (filter === 'all' || memo.sourceApp === filter) && matches(memo, terms));
+  const isFiltered = favorites || filter !== 'all' || category !== 'all' || Boolean(query.trim());
+
 
   return <>
     <InteractiveBackdrop />
-    <HeaderBar theme={theme} hasApiKey={Boolean(settings.apiKey.trim())} onTheme={toggleTheme} onNew={openNew} onSettings={() => setSettingsOpen(true)} busy={busy}
+    <HeaderBar theme={theme} counts={{total: memos.length, categories: new Set(memos.map(m => m.category)).size, favorites: memos.filter(m => m.favorite).length}} hasApiKey={Boolean(settings.apiKey.trim())} onDemo={() => setDemoOpen(true)} onLibrary={() => { searchRef.current?.focus({preventScroll:true}); document.getElementById('library')?.scrollIntoView({ block: 'start' }); }} onTheme={toggleTheme} onNew={openNew} onSettings={() => setSettingsOpen(true)} busy={busy}
       onExport={exportBackup} onImport={() => importRef.current?.click()} onClear={() => setClearOpen(true)}
       onRestore={() => void backupAction(async () => { const restored = await restoreSeedMemos(); await refresh(); notify(restored ? `已恢复 ${restored} 条示例配方` : '示例配方已齐全'); })} />
     <input type="file" ref={importRef} accept=".json,application/json" hidden onChange={event => {
@@ -269,32 +283,67 @@ export default function App() {
             {stats.map(([label, value]) => <div className="stat" key={label}><dt>{label}</dt><dd><AnimatedCount value={value} /></dd></div>)}
           </dl>
         </section>
-        <SmartNoteBento settings={settings} onSave={saveSocialMemo} />
+        <SmartNoteBento
+          text={clipText}
+          files={clipFiles}
+          onText={setClipText}
+          onFiles={setClipFiles}
+          onOpen={openClip}
+          onSample={text => setWorkbench({ initialText: text, isSampleInit: true, pastedFiles: [] })}
+          draft={savedDraft}
+          onResumeDraft={() => savedDraft && setWorkbench({ draft: savedDraft, pastedFiles: [] })}
+          onDiscardDraft={() => { void clearActiveDraft().catch(() => {}); setSavedDraft(undefined); notify('已清除未完草稿'); }}
+        />
       </div>
 
-      <section className="contact-sheet" aria-labelledby="contact-title">
-        <div className="sheet-heading">
-          <div className="sheet-title-lockup mixed-type">
-            <div className="sheet-title-line"><h2 id="contact-title">精选印相集</h2><span className="result-count" aria-live="polite"><Film size={14} />{formatCount(visible.length)} 条配方</span></div>
+      <section id="library" className="contact-sheet" aria-labelledby="contact-title">
+        <header className="library-masthead">
+          <div className="sheet-title-lockup mixed-type"><h2 id="contact-title">我的配方<span> / 精选印相集</span></h2>
             <p lang="en">Curated Contact Prints</p>
           </div>
+          <button type="button" className="sample-fan" onClick={() => setDemoOpen(true)}>
+            <span className="fan-prints" aria-hidden="true">{['tokyo-neon', 'golden-cafe', 'kamakura-daylight'].map(name => <i key={name}><img alt="" src={'/samples/' + name + '.jpg'} /></i>)}</span>
+            <span>调色效果演示 <ArrowUpRight size={15} /></span>
+          </button>
+        </header>
+        <FilterBar value={filter} category={category} favorites={favorites} onFavorites={() => runWithViewTransition(() => setFavorites(current => !current))}
+          onChange={next => runWithViewTransition(() => setFilter(next))}
+          onCategory={next => runWithViewTransition(() => setCategory(next))}
+          search={search} onSearch={setSearch} searchRef={searchRef} />
+        {lastSaved && receipt && <div key={receipt.seq} className="saved-receipt" role="status"><Check size={19} /><div><strong>已保存 · {lastSaved.title}</strong><small>{STYLE_CATEGORY_META[lastSaved.category].label} · {lastSaved.groups.reduce((n, g) => n + g.params.length, 0)} 项参数</small></div>
+          <span className="archive-stamp mono" aria-label={`归档编号 ${lastSaved.frameCode}`}>
+            <i>ARCHIVED</i>
+            <b>{lastSaved.frameCode}</b>
+          </span>
+          <button type="button" onClick={() => {
+            const targetId = lastSaved.id;
+            const seq = ++highlightSeq.current;
+            setSearch(''); setQuery(''); setFilter('all'); setCategory('all'); setFavorites(false);
+            setCardHighlight({ id: targetId, seq });
+            requestAnimationFrame(() => {
+              const target = document.getElementById('recipe-' + targetId);
+              target?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: no-preference)').matches ? 'smooth' : 'instant' });
+              target?.focus({ preventScroll: true });
+            });
+          }}>在配方库查看</button>
+          <button type="button" onClick={() => setDetail(lastSaved)}>查看参数</button>
+          <button type="button" onClick={() => setWorkbench({memo: lastSaved, pastedFiles: []})}>编辑</button>
+          <button type="button" aria-label="收起保存反馈" onClick={() => setReceipt(undefined)}><X size={15} /></button></div>}
+        <div className="sheet-heading">
+          <h2 className="result-count" aria-live="polite"><Film size={16} />{isFiltered ? '搜索与筛选结果' : '最近配方'} <b>{formatCount(visible.length)}</b></h2>
           <SlidingTabs label="视图密度" value={density} options={densityOptions} onChange={next => {
             if (next !== density) runWithViewTransition(() => setDensity(next));
           }} />
         </div>
-        <FilterBar value={filter} category={category}
-          onChange={next => { if (next !== filter) runWithViewTransition(() => setFilter(next)); }}
-          onCategory={next => { if (next !== category) runWithViewTransition(() => setCategory(next)); }}
-          search={search} onSearch={setSearch} searchRef={searchRef} />
         {!loaded || loadFailed || !visible.length ? <div className="gallery-empty">
           {loadFailed ? <CircleAlert size={28} /> : isFiltered ? <SearchX size={30} /> : <ImagePlus size={30} />}
           <h3>{!loaded ? '正在读取图库…' : loadFailed ? '无法读取本地图库' : isFiltered ? '没有匹配的配方' : '来记录第一条调色配方'}</h3>
           {loadFailed && <button type="button" className="button button-quiet" onClick={() => void load()}>重试</button>}
           {loaded && !loadFailed && (isFiltered ? <button type="button" className="button button-quiet" onClick={() => {
-            setSearch(''); runWithViewTransition(() => { setQuery(''); setFilter('all'); setCategory('all'); }, searchRef.current);
-          }}>清除筛选</button> : <button type="button" className="button button-primary" onClick={openNew}><Plus size={16} />新建备忘录</button>)}
+            setSearch(''); runWithViewTransition(() => { setQuery(''); setFilter('all'); setCategory('all'); setFavorites(false); }, searchRef.current);
+          }}>清除筛选</button> : <button type="button" className="button button-primary" onClick={openNew}><Plus size={16} />新建配方</button>)}
         </div> : <div className="memo-grid" data-density={density} data-featured={visible.length >= 3 ? '' : undefined} data-entering={enteringGallery ? '' : undefined}>
-          {visible.map((memo, index) => <MemoCard key={memo.id} memo={memo} index={index} onOpen={() => setDetail(memo)} onCopy={() => void copyRecipe(memo)}
+          {visible.map((memo, index) => <MemoCard key={memo.id} memo={memo} index={index} highlightSeq={cardHighlight?.id === memo.id ? cardHighlight.seq : undefined} onOpen={() => setDetail(memo)} onCopy={() => void copyRecipe(memo)}
             onFavorite={() => void favorite(memo.id)} pending={pendingFavorites.has(memo.id)} />)}
         </div>}
       </section>
@@ -305,25 +354,29 @@ export default function App() {
       </footer>
     </main>
 
+    {demoOpen && <DialogShell title="调色效果演示" className="demo-dialog" onClose={() => setDemoOpen(false)}>
+      {() => <div className="dialog-scroll"><HeroSplitStage /><p className="demo-tip">拖动分界线比较色调，打开底片放大镜可以查看照片细节。</p></div>}
+    </DialogShell>}
     {detail && <FollowAlongDialog memo={detail} onClose={() => setDetail(undefined)} onEdit={() => { setWorkbench({ memo: detail, pastedFiles: [] }); setDetail(undefined); }}
-      onDelete={async () => { await deleteMemo(detail.id); setMemos(previous => previous.filter(memo => memo.id !== detail.id)); notify('备忘录已删除'); }} notify={notify} />}
+      onDelete={async () => { await deleteMemo(detail.id); setMemos(previous => previous.filter(memo => memo.id !== detail.id)); notify('备忘录已删除'); }} />}
     {settingsOpen && <ApiSettingsDialog settings={settings} onSave={next => { saveAISettings(next); setSettings(next); notify('API 设置已保存'); }} onClose={() => setSettingsOpen(false)} />}
     {clearOpen && <DialogShell title="清空备忘录" className="confirm-dialog" dismiss="closerequest" onClose={() => setClearOpen(false)}>
       {close => <><div className="dialog-scroll confirm-body"><p>将从此浏览器删除全部调色备忘录。你可以先在备份菜单中导出一份 JSON 备份。</p></div>
         <footer className="dialog-footer footer-actions"><button type="button" className="button button-quiet" onClick={close}>取消</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void backupAction(async () => {
-          await clearAllMemos(); setMemos([]); notify('已清空全部备忘录'); close();
+          await clearAllMemos(); setMemos([]); setSavedDraft(undefined); setReceipt(undefined); notify('已清空全部备忘录'); close();
         })}>确认清空</button></footer></>}
     </DialogShell>}
-    {workbench && <ImportEditDialog memo={workbench.memo} pastedFiles={workbench.pastedFiles} consumePastedFiles={consumePastedFiles}
-      settings={settings} onClose={() => setWorkbench(undefined)} onSave={async memo => {
+    {workbench && <ImportEditDialog initialText={workbench.initialText} isSampleInit={workbench.isSampleInit} draft={workbench.draft} memo={workbench.memo} pastedFiles={workbench.pastedFiles} consumePastedFiles={consumePastedFiles}
+      settings={settings} onDraftChange={setSavedDraft} onClose={() => setWorkbench(undefined)} onSave={async memo => {
         const saved = await saveMemo(memo);
-        runWithViewTransition(() => {
-          setMemos(previous => previous.some(item => item.id === saved.id)
-            ? previous.map(item => item.id === saved.id ? saved : item)
-            : [saved, ...previous]);
-          if (category === workbench.memo?.category && category !== saved.category) setCategory(saved.category);
-        });
-        notify('备忘录已保存');
+        const seq = ++receiptSeq.current;
+        setMemos(previous => previous.some(item => item.id === saved.id)
+          ? previous.map(item => item.id === saved.id ? saved : item)
+          : [saved, ...previous]);
+        setReceipt({ id: saved.id, seq });
+        setSearch(''); setQuery(''); setFilter('all'); setCategory('all'); setFavorites(false);
+        if (workbench.fromClip || workbench.draft) { setClipText(''); setClipFiles([]); }
+        requestAnimationFrame(() => document.querySelector('.saved-receipt')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: no-preference)').matches ? 'smooth' : 'instant' }));
       }} />}
     {toast && <div className={`toast${toast.error ? ' is-error' : ''}`} key={toast.id} data-closing={closingToast === toast.id ? '' : undefined}
       onMouseEnter={() => setHoldToast(true)} onMouseLeave={() => setHoldToast(false)}
@@ -332,10 +385,6 @@ export default function App() {
         <span className="island-icon">{toast.error ? <CircleAlert size={17} /> : <Check size={17} />}</span>
         <span>{toast.text}</span>
       </div>
-      {toast.memo && <div className="island-actions">
-        <button type="button" onClick={() => { setHoldToast(false); setClosingToast(toast.id); setDetail(toast.memo); }}>立即跟调</button>
-        <button type="button" onClick={() => { setHoldToast(false); setClosingToast(toast.id); setWorkbench({ memo: toast.memo, pastedFiles: [] }); }}>编辑微调</button>
-      </div>}
       <button type="button" className="island-dismiss" aria-label="关闭通知" onClick={() => { setHoldToast(false); setClosingToast(toast.id); }}><X size={15} /></button>
     </div>}
   </>;

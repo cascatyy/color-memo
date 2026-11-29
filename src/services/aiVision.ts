@@ -91,7 +91,13 @@ interface VisionResponse {
 
 async function requestText(settings: AISettings, prompt: string, inputs: StoredImage[], signal?: AbortSignal): Promise<string> {
   const { url, headers, model } = requestConfig(settings);
-  const images = await Promise.all(inputs.map(image => imageData(image, signal)));
+  const settled = await Promise.allSettled(inputs.map(image => imageData(image, signal)));
+  if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  const images = settled.flatMap(item => item.status === 'fulfilled' ? [item.value] : []);
+  if (inputs.length > 0 && !images.length) {
+    const failedNames = inputs.map(item => item.name).join('、');
+    throw new Error(`无法读取所选图片（${failedNames}），请重新选择清晰截图。`);
+  }
   const gemini = settings.provider === 'gemini';
   const vision = images.length > 0;
   const body = gemini ? {
@@ -135,6 +141,10 @@ async function requestText(settings: AISettings, prompt: string, inputs: StoredI
   return text;
 }
 
+function normalizeValueText(raw: string): string {
+  return raw.trim().normalize('NFKC').replace(/[−–](?=\d|\.)/g, '-');
+}
+
 function parseExtraction(text: string, imageCount: number): ExtractedMemo {
   const trimmed = text.trim();
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed)?.[1];
@@ -155,20 +165,43 @@ function parseExtraction(text: string, imageCount: number): ExtractedMemo {
     !Number.isInteger(coverImageIndex) || coverImageIndex < 0 || coverImageIndex >= Math.max(1, imageCount) ||
     !Array.isArray(groups) || typeof note !== 'string') throw invalid();
 
+  const mergedGroups: ExtractedMemo['groups'] = [];
+  const seenParams = new Map<string, { value: string; hint?: string }>();
+  const conflicts: string[] = [];
+
+  for (const group of groups) {
+    if (typeof group?.groupName !== 'string' || !group.groupName.trim() || !Array.isArray(group.params)) throw invalid();
+    const groupName = group.groupName.trim();
+    let targetGroup = mergedGroups.find(item => item.groupName.toLowerCase() === groupName.toLowerCase());
+    if (!targetGroup) {
+      targetGroup = { id: crypto.randomUUID(), groupName, params: [] };
+      mergedGroups.push(targetGroup);
+    }
+    for (const param of group.params as ({ key?: unknown; value?: unknown; hint?: unknown } | null)[]) {
+      if (typeof param?.key !== 'string' || !param.key.trim() || typeof param.value !== 'string' || !param.value.trim() ||
+        (param.hint !== undefined && typeof param.hint !== 'string')) throw invalid();
+      const key = param.key.trim();
+      const val = normalizeValueText(param.value);
+      const hint = param.hint?.trim();
+      const normKey = key.toLowerCase();
+      const existing = seenParams.get(normKey);
+      if (existing) {
+        if (existing.value !== val) conflicts.push(`${key} 另见数值 ${val}`);
+        continue;
+      }
+      seenParams.set(normKey, { value: val, hint });
+      targetGroup.params.push({ id: crypto.randomUUID(), key, value: val, hint });
+    }
+  }
+
+  const finalGroups = mergedGroups.filter(group => group.params.length > 0);
+  const conflictNote = conflicts.length ? `【多图数值核对】${[...new Set(conflicts)].join('；')}` : '';
+  const mergedNote = [note.trim(), conflictNote].filter(Boolean).join('\n');
+
   return {
     title: title.trim(), sourceApp, tags: [...new Set<string>(tags.map(tag => tag.trim()).filter(Boolean))].slice(0, 4),
-    coverImageIndex, note: note.trim(), category: isStyleCategory(category) ? category : inferStyleCategory({ title, tags, note, sourceApp }),
-    groups: groups.map(group => {
-      if (typeof group?.groupName !== 'string' || !group.groupName.trim() || !Array.isArray(group.params)) throw invalid();
-      return {
-        id: crypto.randomUUID(), groupName: group.groupName.trim(),
-        params: group.params.map((param: { key?: unknown; value?: unknown; hint?: unknown } | null) => {
-          if (typeof param?.key !== 'string' || !param.key.trim() || typeof param.value !== 'string' || !param.value.trim() ||
-            (param.hint !== undefined && typeof param.hint !== 'string')) throw invalid();
-          return { id: crypto.randomUUID(), key: param.key.trim(), value: param.value.trim(), hint: param.hint?.trim() };
-        }),
-      };
-    }),
+    coverImageIndex, note: mergedNote, category: isStyleCategory(category) ? category : inferStyleCategory({ title, tags, note: mergedNote, sourceApp }),
+    groups: finalGroups,
   };
 }
 
