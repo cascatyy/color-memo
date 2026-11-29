@@ -15,7 +15,7 @@ import { SlidingTabs } from './components/SlidingTabs';
 import { loadAISettings, saveAISettings } from './services/aiVision';
 import { clearActiveDraft, clearAllMemos, deleteMemo, exportBackupJson, getActiveDraft, getAllMemos, importBackupJson, restoreSeedMemos, saveMemo, toggleFavorite } from './services/db';
 import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo, type MemoDraft } from './types/memo';
-import { formatMemo, imageFilesFromClipboard, runWithViewTransition } from './utils/webPlatform';
+import { assetUrl, formatMemo, imageFilesFromClipboard, runWithViewTransition } from './utils/webPlatform';
 
 const THEME_KEY = 'colormemo-theme';
 
@@ -302,7 +302,7 @@ export default function App() {
             <p lang="en">Curated Contact Prints</p>
           </div>
           <button type="button" className="sample-fan" onClick={() => setDemoOpen(true)}>
-            <span className="fan-prints" aria-hidden="true">{['tokyo-neon', 'golden-cafe', 'kamakura-daylight'].map(name => <i key={name}><img alt="" src={'/samples/' + name + '.jpg'} /></i>)}</span>
+            <span className="fan-prints" aria-hidden="true">{['tokyo-neon', 'golden-cafe', 'kamakura-daylight'].map(name => <i key={name}><img alt="" src={assetUrl(`samples/${name}.jpg`)} /></i>)}</span>
             <span>调色效果演示 <ArrowUpRight size={15} /></span>
           </button>
         </header>
