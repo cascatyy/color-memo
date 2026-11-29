@@ -1,5 +1,5 @@
 import { AI_PROVIDER_PRESETS, inferStyleCategory, isSourceApp, isStyleCategory, type AISettings, type ExtractedMemo, type StoredImage } from '../types/memo';
-import { blobToDataUrl, loadImage } from '../utils/webPlatform';
+import { blobToDataUrl, loadImage, resolveImageUrl } from '../utils/webPlatform';
 
 const STORAGE_KEY = 'colormemo-ai-settings';
 const GEMINI_BASE = AI_PROVIDER_PRESETS.gemini.baseUrl;
@@ -73,7 +73,7 @@ function requestConfig(settings: AISettings) {
 
 async function imageData(image: StoredImage, signal?: AbortSignal): Promise<string> {
   if (image.dataUrl.startsWith('data:')) return image.dataUrl;
-  const result = await fetch(image.dataUrl, { signal });
+  const result = await fetch(resolveImageUrl(image.dataUrl), { signal });
   if (!result.ok) throw new Error(`无法读取图片：${image.name}`);
   return blobToDataUrl(await result.blob());
 }
@@ -221,7 +221,7 @@ export async function testAIConnection(settings: AISettings, signal?: AbortSigna
 
 export async function simulateSmartExtraction(images: StoredImage[]): Promise<ExtractedMemo> {
   if (!images.length) throw new Error('请先添加至少一张图片。');
-  const [image] = await Promise.all([loadImage(images[0].dataUrl), new Promise(resolve => setTimeout(resolve, 700))]);
+  const [image] = await Promise.all([loadImage(resolveImageUrl(images[0].dataUrl)), new Promise(resolve => setTimeout(resolve, 700))]);
   const canvas = document.createElement('canvas');
   canvas.width = 40;
   canvas.height = 40;

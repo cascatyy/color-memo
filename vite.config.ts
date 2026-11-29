@@ -183,8 +183,13 @@ function resolveOcrAssetMap(): Map<string, { file: string; type: string }> {
 function localOcrAssetsPlugin(): Plugin {
   let assets: Map<string, { file: string; type: string }> | undefined;
   const getAssets = () => (assets ??= resolveOcrAssetMap());
+  let outDir = 'dist';
+  let basePrefix = '/';
   const serveOcr = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
-    const pathname = req.url?.split('?', 1)[0] ?? '';
+    const rawPathname = req.url?.split('?', 1)[0] ?? '';
+    const pathname = basePrefix !== '/' && rawPathname.startsWith(basePrefix)
+      ? '/' + rawPathname.slice(basePrefix.length)
+      : rawPathname;
     if (!pathname.startsWith('/ocr/')) { next(); return; }
     const entry = getAssets().get(pathname);
     if (!entry || !existsSync(entry.file)) { next(); return; }
@@ -196,11 +201,11 @@ function localOcrAssetsPlugin(): Plugin {
     });
     res.end(body);
   };
-  let outDir = 'dist';
   return {
     name: 'colormemo-local-ocr-assets',
     configResolved(config) {
       outDir = resolve(config.root, config.build.outDir);
+      basePrefix = config.base.endsWith('/') ? config.base : `${config.base}/`;
     },
     configureServer(server) {
       server.middlewares.use(serveOcr);
@@ -232,6 +237,7 @@ function socialNoteProxyPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react(), localOcrAssetsPlugin(), socialNoteProxyPlugin()],
   build: {
     target: 'esnext',

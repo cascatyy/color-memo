@@ -1,6 +1,7 @@
 import { Aperture, ChevronsLeftRight, Film, ScanEye } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { usePointerPosition } from '../utils/pointerPosition';
+import { assetUrl } from '../utils/webPlatform';
 import { SlidingTabs } from './SlidingTabs';
 
 const scenes = [
@@ -80,7 +81,7 @@ export function HeroSplitStage() {
         {scenes.map((option, index) => {
           const active = option.id === scene.id;
           const leaving = transition.leaving?.id === option.id && !active;
-          const image = `/samples/${option.id}.jpg`;
+          const image = assetUrl(`samples/${option.id}.jpg`);
           return <div
             className="stage-scene"
             key={option.id}
@@ -113,7 +114,7 @@ export function HeroSplitStage() {
         <span className="stage-handle"><ChevronsLeftRight size={22} strokeWidth={1.8} /></span>
       </span>
       {loupe ? <div className="loupe-field" role="group" aria-label="取景放大镜，使用方向键移动" tabIndex={0} onKeyDown={nudge} onPointerMove={track} onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); track(event); }}>
-        <div className="loupe-glass"><img key={scene.id} className="stage-photo loupe-photo" src={'/samples/' + scene.id + '.jpg'} alt="" /></div><i className="loupe-rim" aria-hidden="true"><span className="loupe-badge mono">{scene.label.slice(0, 2)} · 2.25×</span></i>
+        <div className="loupe-glass"><img key={scene.id} className="stage-photo loupe-photo" src={assetUrl(`samples/${scene.id}.jpg`)} alt="" /></div><i className="loupe-rim" aria-hidden="true"><span className="loupe-badge mono">{scene.label.slice(0, 2)} · 2.25×</span></i>
       </div> : <input className="stage-range" type="range" min="8" max="92" value={split}
         aria-label="左右拖动对比两种调色效果" aria-valuetext={`模拟淡色 ${split}%，示例色调 ${100 - split}%`}
         onChange={event => setSplit(event.currentTarget.valueAsNumber)} />}

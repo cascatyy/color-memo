@@ -3,7 +3,7 @@ import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { MAX_MEMO_IMAGES, type MemoDraft } from '../types/memo';
 import { useMagnetic } from '../utils/magnetic';
 import { useSpotlight } from '../utils/pointerPosition';
-import { imageFilesFromClipboard } from '../utils/webPlatform';
+import { imageFilesFromClipboard, resolveImageUrl } from '../utils/webPlatform';
 
 const samples = [
   { label: '海边清透冷白皮 · iPhone', text: `海边清透冷白皮
@@ -85,7 +85,7 @@ export function SmartNoteBento({ text, files, onText: setText, onFiles: setFiles
         <span className="dogear-corner" aria-hidden="true" />
         <div className="draft-card-body">
           {draft.images[0] ? (
-            <img className="draft-thumb" src={draft.images[0].dataUrl} alt="" />
+            <img className="draft-thumb" src={resolveImageUrl(draft.images[0].dataUrl)} alt="" />
           ) : (
             <span className="draft-thumb draft-thumb-icon" aria-hidden="true"><FileText size={16} /></span>
           )}

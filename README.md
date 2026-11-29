@@ -6,13 +6,14 @@
 
 *A local-first editorial zine web app for collecting, parsing, organizing, and following photography color-grading recipes.*
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-C93B2B?style=flat-square&logo=githubpages)](https://cascatyy.github.io/color-memo/)
 [![React](https://img.shields.io/badge/React-19-141414?style=flat-square&logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-141414?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-6.1-141414?style=flat-square&logo=vite)](https://vite.dev/)
 [![CI](https://github.com/cascatyy/color-memo/actions/workflows/ci.yml/badge.svg)](https://github.com/cascatyy/color-memo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-C93B2B?style=flat-square)](./LICENSE)
 
-[核心特性](#-核心特性) · [界面预览](#-界面预览) · [快速开始](#-快速开始) · [项目结构](#-项目结构) · [作者与致谢](#-作者与致谢) · [English Summary](#-english-summary)
+**[在线体验 Live Demo](https://cascatyy.github.io/color-memo/)** · [核心特性](#-核心特性) · [界面预览](#-界面预览) · [快速开始](#-快速开始) · [项目结构](#-项目结构) · [作者与致谢](#-作者与致谢) · [English Summary](#-english-summary)
 
 </div>
 

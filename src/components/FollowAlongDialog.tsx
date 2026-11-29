@@ -1,7 +1,7 @@
 import { Aperture, ArrowUpRight, Check, Clipboard, Pencil, RotateCcw, Trash2, ZoomIn } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo } from '../types/memo';
-import { analyzeParamValue, formatMemo } from '../utils/webPlatform';
+import { analyzeParamValue, formatMemo, resolveImageUrl } from '../utils/webPlatform';
 import { DialogShell } from './DialogShell';
 import { ImageLightbox } from './ImageLightbox';
 import { ParamBadge } from './ParamBadge';
@@ -92,10 +92,10 @@ export function FollowAlongDialog({ memo, onClose, onEdit, onDelete }: {
 
   const reference = <>
     {image ? <button type="button" className="follow-photo" onClick={() => setLightbox(true)} aria-label="放大查看截图">
-      <img src={image.dataUrl} alt={image.name} /><span className="zoom-badge"><ZoomIn size={16} />查看原图</span>
+      <img src={resolveImageUrl(image.dataUrl)} alt={image.name} /><span className="zoom-badge"><ZoomIn size={16} />查看原图</span>
     </button> : <div className="card-placeholder follow-photo"><Aperture size={30} /><span>暂无参考图片</span></div>}
     {memo.images.length > 1 && <div className="thumbnail-strip" aria-label="参考图片列表">
-      {memo.images.map((item, index) => <button type="button" className="thumbnail" key={item.id} aria-label={`查看第 ${index + 1} 张图片`} aria-pressed={index === imageIndex} onClick={() => setImageIndex(index)}><img src={item.dataUrl} alt="" /></button>)}
+      {memo.images.map((item, index) => <button type="button" className="thumbnail" key={item.id} aria-label={`查看第 ${index + 1} 张图片`} aria-pressed={index === imageIndex} onClick={() => setImageIndex(index)}><img src={resolveImageUrl(item.dataUrl)} alt="" /></button>)}
     </div>}
     <div className="reference-meta"><strong>{SOURCE_APP_META[memo.sourceApp].label}</strong><div className="card-tags"><span className="card-category">{STYLE_CATEGORY_META[memo.category].label}</span>{memo.tags.filter(tag => tag !== STYLE_CATEGORY_META[memo.category].label).map(tag => <span key={tag}>{tag}</span>)}</div>
       {memo.sourceUrl && <a className="source-link" href={memo.sourceUrl} target="_blank" rel="noreferrer">查看原笔记 <ArrowUpRight size={14} /></a>}

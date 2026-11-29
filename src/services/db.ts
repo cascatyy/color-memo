@@ -1,7 +1,7 @@
 import { openDB, type DBSchema } from 'idb';
 import { SEED_MEMOS } from '../data/seedMemos';
 import { inferStyleCategory, isSourceApp, isStyleCategory, MAX_MEMO_IMAGES, type ColorMemo, type MemoDraft, type StoredImage } from '../types/memo';
-import { blobToDataUrl } from '../utils/webPlatform';
+import { blobToDataUrl, resolveImageUrl } from '../utils/webPlatform';
 
 type StoredMemo = Omit<ColorMemo, 'category'> & { category?: ColorMemo['category'] };
 
@@ -159,7 +159,7 @@ const imageDataUrl = /^data:image\/(?:jpe?g|png|webp|avif|gif);base64,[a-z\d+/]+
 async function embedSample(image: StoredImage): Promise<StoredImage> {
   if (!sampleUrl.test(image.dataUrl)) return image;
   try {
-    const response = await fetch(image.dataUrl, { signal: AbortSignal.timeout(8_000) });
+    const response = await fetch(resolveImageUrl(image.dataUrl), { signal: AbortSignal.timeout(8_000) });
     if (response.ok) {
       const encoded = await blobToDataUrl(await response.blob());
       if (imageDataUrl.test(encoded)) return { ...image, dataUrl: encoded };

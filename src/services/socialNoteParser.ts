@@ -1,5 +1,5 @@
 import { inferStyleCategory, MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, type AISettings, type ColorParamGroup, type ExtractedMemo, type SourceApp, type StoredImage } from '../types/memo';
-import { compressImageFile } from '../utils/webPlatform';
+import { assetUrl, compressImageFile } from '../utils/webPlatform';
 
 type Parameter = [key: string, aliases: string, text?: true];
 const MIXER = 'HSL / 混色器';
@@ -191,7 +191,7 @@ interface SocialPreview { title: string; description: string; images: string[]; 
 
 async function fetchPreview(url: string): Promise<SocialPreview | undefined> {
   try {
-    const response = await fetch('/api/parse-social-note', {
+    const response = await fetch(assetUrl('api/parse-social-note'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
       signal: AbortSignal.timeout(19_000),
     });

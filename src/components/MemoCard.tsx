@@ -2,6 +2,7 @@ import { Aperture, Clipboard, Star } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
 import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo } from '../types/memo';
 import { usePointerPosition } from '../utils/pointerPosition';
+import { resolveImageUrl } from '../utils/webPlatform';
 import { ParamBadge } from './ParamBadge';
 
 export function MemoCard({ memo, onOpen, onFavorite, onCopy, pending, index, highlightSeq }: {
@@ -14,6 +15,7 @@ export function MemoCard({ memo, onOpen, onFavorite, onCopy, pending, index, hig
   highlightSeq?: number;
 }) {
   const cover = memo.images.find(image => image.id === memo.coverImageId) ?? memo.images[0];
+  const coverSrc = cover ? resolveImageUrl(cover.dataUrl) : undefined;
   const [brokenCover, setBrokenCover] = useState<string>();
   const source = SOURCE_APP_META[memo.sourceApp];
   const category = STYLE_CATEGORY_META[memo.category];
@@ -50,7 +52,7 @@ export function MemoCard({ memo, onOpen, onFavorite, onCopy, pending, index, hig
         </div>
         <div className="print-visual">
           <div className="card-media">
-            {cover && cover.dataUrl !== brokenCover ? <img src={cover.dataUrl} alt="" decoding="async" onError={() => setBrokenCover(cover.dataUrl)} />
+            {coverSrc && coverSrc !== brokenCover ? <img src={coverSrc} alt="" decoding="async" onError={() => setBrokenCover(coverSrc)} />
               : <div className="card-placeholder"><Aperture size={33} strokeWidth={1} /><span>暂无封面</span></div>}
           </div>
           <div className="card-swatches" role="group" aria-label={category.label + '色板'}>

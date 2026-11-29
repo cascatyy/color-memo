@@ -6,7 +6,7 @@ import { clearActiveDraft, saveActiveDraft } from '../services/db';
 import { extractParamsViaLocalOcr, type LocalOcrProgress } from '../services/localOcr';
 import { createPaletteCover, parseNoteLocally, readLinkedNote } from '../services/socialNoteParser';
 import { MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, inferStyleCategory, isSourceApp, isStyleCategory, type AISettings, type ColorMemo, type ColorParamGroup, type ExtractedMemo, type MemoDraft, type SourceApp, type StoredImage, type StyleCategory } from '../types/memo';
-import { compressImageFile } from '../utils/webPlatform';
+import { compressImageFile, resolveImageUrl } from '../utils/webPlatform';
 import { DialogShell } from './DialogShell';
 import { ImageLightbox } from './ImageLightbox';
 import { ParamBadge } from './ParamBadge';
@@ -217,6 +217,45 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
     setStatus({ text: '已取消识别，当前截图与草稿均已保留。' });
   }
 
+  function loadOcrDemoScreenshot() {
+    if (busy || reserved.current >= MAX_MEMO_IMAGES) return;
+    const canvas = document.createElement('canvas');
+    const width = (canvas.width = 780);
+    const height = (canvas.height = 540);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#16181d';
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = '#2d3139';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(20, 20, width - 40, height - 40);
+    ctx.fillStyle = '#f59e0b';
+    ctx.font = '700 25px "Noto Sans SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText('富士海风胶片暗调', 46, 68);
+    ctx.fillStyle = '#f3f4f6';
+    ctx.font = '500 21px "Noto Sans SC", "Microsoft YaHei", sans-serif';
+    const rows = [
+      '胶片模拟: Classic Neg.',
+      '动态范围: DR400',
+      '白平衡偏移: R+2 B-4',
+      '曝光 -0.35 EV',
+      '高光 -28',
+      '阴影 +24',
+      '色温 -12',
+    ];
+    rows.forEach((row, index) => ctx.fillText(row, 48, 126 + index * 52));
+    const demoImage: StoredImage = {
+      id: crypto.randomUUID(),
+      dataUrl: canvas.toDataURL('image/png'),
+      name: '示例教程截图-富士暗调.png',
+      width,
+      height,
+    };
+    reserved.current += 1;
+    updateImages([...currentImages.current, demoImage]);
+    setStatus({ text: '已载入暗色界面示例截图，点击「本机识别截图文字」即可体验离线提取。' });
+  }
+
   async function readLink() {
     setWorking('link');
     try {
@@ -340,11 +379,11 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
               event.target.value = '';
             }} />
             {preview && <>
-              <button type="button" className="workbench-preview" aria-label="放大预览" onClick={() => setLightbox(true)}><img src={preview.dataUrl} alt={preview.name} /><span className="zoom-badge"><ZoomIn size={16} />放大预览</span></button>
+              <button type="button" className="workbench-preview" aria-label="放大预览" onClick={() => setLightbox(true)}><img src={resolveImageUrl(preview.dataUrl)} alt={preview.name} /><span className="zoom-badge"><ZoomIn size={16} />放大预览</span></button>
               <div className="preview-tools"><span title={preview.name}>{preview.name}</span><button type="button" className="button button-quiet" disabled={busy || coverId === preview.id} onClick={() => setCoverId(preview.id)}>{coverId === preview.id ? '当前封面' : '设为封面'}</button></div>
               <div className="thumbnail-strip" aria-label="已添加的截图">
                 {images.map((image, index) => <div className="thumbnail-item" key={image.id}>
-                  <button type="button" className="thumbnail" aria-label={`预览第 ${index + 1} 张${image.id === coverId ? '（封面）' : ''}`} aria-pressed={image.id === preview?.id} onClick={() => setPreviewId(image.id)}><img src={image.dataUrl} alt="" /></button>
+                  <button type="button" className="thumbnail" aria-label={`预览第 ${index + 1} 张${image.id === coverId ? '（封面）' : ''}`} aria-pressed={image.id === preview?.id} onClick={() => setPreviewId(image.id)}><img src={resolveImageUrl(image.dataUrl)} alt="" /></button>
                   <button type="button" className="thumbnail-remove" aria-label={`移除第 ${index + 1} 张图片`} disabled={busy} onClick={() => removeImage(image.id)}><X size={12} /></button>
                 </div>)}
               </div>
@@ -361,6 +400,11 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
                   {working === 'ocr' ? <LoaderCircle className="spin" size={16} /> : <ScanText size={16} />}
                   {working === 'ocr' ? '正在本机识图…' : '本机识别截图文字'}
                 </button>
+                {!images.some(img => img.kind !== 'palette') && !busy && (
+                  <button type="button" className="button button-quiet" onClick={loadOcrDemoScreenshot}>
+                    <ImagePlus size={15} />载入示例截图
+                  </button>
+                )}
                 {working === 'ocr' && (
                   <button type="button" className="button button-quiet" onClick={cancelRecognition}>取消识别</button>
                 )}
@@ -493,7 +537,7 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
           </>}
         </DialogShell>}
         {sample && <DialogShell title={SEED_MEMOS[1].title} className="confirm-dialog" onClose={() => setSample(false)}>
-          {back => <div className="dialog-scroll confirm-body"><img className="sample-photo" src={SEED_MEMOS[1].images[0].dataUrl} alt={SEED_MEMOS[1].title} /><p>{SEED_MEMOS[1].note}</p>{SEED_MEMOS[1].groups.flatMap(g => g.params.map(p => <ParamBadge key={p.id} label={p.key} value={p.value} />))}<p><button className="button button-primary" onClick={back}>返回草稿</button></p></div>}
+          {back => <div className="dialog-scroll confirm-body"><img className="sample-photo" src={resolveImageUrl(SEED_MEMOS[1].images[0].dataUrl)} alt={SEED_MEMOS[1].title} /><p>{SEED_MEMOS[1].note}</p>{SEED_MEMOS[1].groups.flatMap(g => g.params.map(p => <ParamBadge key={p.id} label={p.key} value={p.value} />))}<p><button className="button button-primary" onClick={back}>返回草稿</button></p></div>}
         </DialogShell>}
         {lightbox && preview && <ImageLightbox images={images} index={previewIndex} onIndex={index => setPreviewId(images[index].id)} onClose={() => setLightbox(false)} />}
       </>}

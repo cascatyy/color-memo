@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import { useState } from 'react';
 import type { StoredImage } from '../types/memo';
+import { resolveImageUrl } from '../utils/webPlatform';
 import { DialogShell } from './DialogShell';
 
 export function ImageLightbox({ images, index, onIndex, onClose }: {
@@ -27,7 +28,7 @@ export function ImageLightbox({ images, index, onIndex, onClose }: {
         }
       }}>
         <div key={`${image.id}:${zoomed}`} className={`lightbox-viewport${zoomed ? ' is-zoomed' : ''}`} tabIndex={0} aria-label="图片预览">
-          <img src={image.dataUrl} alt={image.name} />
+          <img src={resolveImageUrl(image.dataUrl)} alt={image.name} />
         </div>
         <div className="lightbox-controls">
           {images.length > 1 && <button type="button" className="icon-button" aria-label="上一张" onClick={() => move(-1)}><ChevronLeft size={18} /></button>}

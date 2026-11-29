@@ -1,6 +1,6 @@
 import { parseNoteLocally } from './socialNoteParser';
 import type { ExtractedMemo, StoredImage } from '../types/memo';
-import { loadImage } from '../utils/webPlatform';
+import { assetUrl, loadImage, resolveImageUrl } from '../utils/webPlatform';
 
 export interface LocalOcrProgress {
   phase: 'engine' | 'model' | 'preprocess' | 'recognize';
@@ -109,14 +109,14 @@ async function preprocessScreenshotForOcr(dataUrl: string): Promise<HTMLCanvasEl
     }
   }
 
-  const low = percentile(0.06);
-  const high = Math.max(low + 32, percentile(0.92));
+  const low = Math.min(65, percentile(0.0015));
+  const high = Math.max(low + 90, percentile(0.6));
   const span = high - low;
 
   for (let p = 0, i = 0; p < totalPixels; p++, i += 4) {
     const normalized = Math.max(0, Math.min(1, (lumBuffer[p] - low) / span));
-    // Slightly deepen dark strokes so thin '-' signs stay bold without hard binary jaggedness
-    const enhanced = Math.round((normalized ** 0.88) * 255);
+    // Deepen mid-dark strokes slightly so thin '-' signs and '.' dots stay bold on white paper
+    const enhanced = normalized > 0.92 ? 255 : Math.round((normalized ** 1.18) * 255);
     data[i] = enhanced;
     data[i + 1] = enhanced;
     data[i + 2] = enhanced;
@@ -140,9 +140,15 @@ export function cleanOcrTranscript(raw: string): string {
     .map(line => {
       let s = line.trim();
       if (!s) return '';
+      // Remove stray quote marks Tesseract inserts across wide column gaps (e.g. '色温 +18 ”结构 -8')
+      s = s.replace(/[“”‟″"`´]+(?=\s*[\u4e00-\u9fffA-Za-z])/gu, ' ');
       // Collapse OCR spaces inserted between adjacent CJK characters (e.g. "高 光 -28" -> "高光 -28")
       s = s.replace(/([\u4e00-\u9fff])[ \t]+(?=[\u4e00-\u9fff])/gu, '$1');
       s = s.replace(/([\u4e00-\u9fff])[ \t]+(?=[\u4e00-\u9fff])/gu, '$1');
+      // Repair common chi_sim glyph confusions on photo-editing UI labels
+      s = s.replace(/自然[物饱][和合]度/gu, '自然饱和度');
+      s = s.replace(/(?<!自然)(?:物和度|饱合度)/gu, '饱和度');
+      s = s.replace(/[栖检楼]色(?=\s*[:：]?\s*(?:hsl|色相|饱和|明度|[hsl]\b))/giu, '橙色');
       // Convert dash-like Unicode glyphs right before numbers into ASCII '-'
       s = s.replace(/[—–−―﹣－~∼][ \t]*(?=\d|\.\d)/g, '-');
       // Convert OCR-misread Chinese '一' (U+4E00) acting as a minus sign after parameter names/separators/channels
@@ -150,7 +156,6 @@ export function cleanOcrTranscript(raw: string): string {
         /((?:[:=\s]|[RBHSL]|曝光|鲜明度|光感|高光|阴影|对比度|亮度|黑点|色阶|色温|色调|饱和度|清晰度|纹理|去朦胧|结构|锐度|锐化|颗粒|晕影|暗角|色相|明度|色彩|补偿))[ \t]*一[ \t]*(?=\d+(?:\.\d+)?(?![个张点些样致般步次下直起定片组套条]))/giu,
         '$1-',
       );
-      // Also handle line-ending value columns where parameter name precedes '一' directly
       if (KNOWN_PARAM_CUE.test(s.split(/一\s*\d/)[0] ?? '')) {
         s = s.replace(/一[ \t]*(?=\d+(?:\.\d+)?(?:\s*(?:ev|k|%|档|格))?(?:\s|$))/giu, '-');
       }
@@ -200,12 +205,13 @@ async function ensureWorker(onProgress?: (info: LocalOcrProgress) => void): Prom
   };
 
   const worker = await createWorker(['chi_sim', 'eng'], OEM.LSTM_ONLY, {
-    workerPath: new URL('/ocr/worker.min.js', origin).href,
+    workerPath: new URL(assetUrl('ocr/worker.min.js'), origin).href,
     workerBlobURL: false,
-    corePath: new URL('/ocr/core', origin).href,
-    langPath: new URL('/ocr/lang', origin).href,
+    corePath: new URL(assetUrl('ocr/core'), origin).href,
+    langPath: new URL(assetUrl('ocr/lang'), origin).href,
     cacheMethod: 'write',
     gzip: true,
+    errorHandler: () => {},
     logger: message => {
       if (typeof message?.status === 'string' && typeof message?.progress === 'number') {
         activeProgressCallback?.(message.status, message.progress);
@@ -248,7 +254,7 @@ export async function extractParamsViaLocalOcr(
 
   const onAbort = () => {
     activeProgressCallback = undefined;
-    void releaseWorkerNow();
+    setTimeout(() => { void releaseWorkerNow(); }, 0);
   };
   signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -276,7 +282,7 @@ export async function extractParamsViaLocalOcr(
 
       let processedCanvas: HTMLCanvasElement;
       try {
-        processedCanvas = await preprocessScreenshotForOcr(target.dataUrl);
+        processedCanvas = await preprocessScreenshotForOcr(resolveImageUrl(target.dataUrl));
       } catch {
         failedImages.push(target.name || `第 ${index + 1} 张图片`);
         continue;
@@ -296,9 +302,31 @@ export async function extractParamsViaLocalOcr(
       };
 
       try {
-        const { data } = await worker.recognize(processedCanvas);
+        const { PSM } = await import('tesseract.js');
+        const pngDataUrl = processedCanvas.toDataURL('image/png');
         throwIfAborted();
-        const cleaned = cleanOcrTranscript(data.text ?? '');
+        await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO, preserve_interword_spaces: '1' });
+        throwIfAborted();
+        const pass1 = await worker.recognize(pngDataUrl);
+        throwIfAborted();
+        let cleaned = cleanOcrTranscript(pass1.data.text ?? '');
+        const pass1Count = cleaned ? parseNoteLocally(cleaned).groups.reduce((sum, g) => sum + g.params.length, 0) : 0;
+
+        // If PSM.AUTO found text blocks (not a pure scenery photo) yet missed sparse UI parameter rows, run PSM.SINGLE_BLOCK
+        if (cleaned && pass1Count < 4) {
+          await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, preserve_interword_spaces: '1' });
+          throwIfAborted();
+          const pass2 = await worker.recognize(pngDataUrl);
+          throwIfAborted();
+          const cleaned2 = cleanOcrTranscript(pass2.data.text ?? '');
+          const pass2Count = cleaned2 ? parseNoteLocally(cleaned2).groups.reduce((sum, g) => sum + g.params.length, 0) : 0;
+          if (pass2Count > pass1Count) {
+            cleaned = cleaned2;
+          } else if (cleaned2 && cleaned2 !== cleaned) {
+            cleaned = `${cleaned}\n${cleaned2}`;
+          }
+        }
+
         if (cleaned) {
           perImageText.push({ imageId: target.id, name: target.name, text: cleaned });
         }

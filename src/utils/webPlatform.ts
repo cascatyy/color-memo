@@ -1,6 +1,18 @@
 import { flushSync } from 'react-dom';
 import { SOURCE_APP_META, type ColorMemo, type StoredImage } from '../types/memo';
 
+const BASE_PREFIX = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+
+export function assetUrl(path: string): string {
+  return `${BASE_PREFIX}${path.replace(/^\/+/, '')}`;
+}
+
+export function resolveImageUrl(dataUrl: string): string {
+  return dataUrl.startsWith('/samples/') ? assetUrl(dataUrl) : dataUrl;
+}
+
 let displayTransitions: boolean | undefined;
 
 export function canTransitionDisplay(): boolean {
