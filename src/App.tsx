@@ -12,9 +12,9 @@ import { useSpotlight } from './utils/pointerPosition';
 import { InteractiveBackdrop } from './components/InteractiveBackdrop';
 import { MemoCard } from './components/MemoCard';
 import { SlidingTabs } from './components/SlidingTabs';
-import { loadAISettings, saveAISettings } from './services/aiVision';
+import { isVisionReady, loadAISettings, saveAISettings } from './services/aiVision';
 import { clearActiveDraft, clearAllMemos, deleteMemo, exportBackupJson, getActiveDraft, getAllMemos, importBackupJson, restoreSeedMemos, saveMemo, toggleFavorite } from './services/db';
-import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo, type MemoDraft } from './types/memo';
+import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo, type ExtractedMemo, type MemoDraft, type StoredImage } from './types/memo';
 import { assetUrl, formatMemo, imageFilesFromClipboard, runWithViewTransition } from './utils/webPlatform';
 
 const THEME_KEY = 'colormemo-theme';
@@ -243,6 +243,34 @@ export default function App() {
   function openClip() {
     setWorkbench({ fromClip: true, initialText: clipText, pastedFiles: [...clipFiles] });
   }
+  async function saveAutoClipped(result: ExtractedMemo & { images: StoredImage[]; usedAI: boolean; aiWarning?: string }) {
+    const { coverImageIndex, usedAI, aiWarning, ...data } = result;
+    const now = new Date().toISOString();
+    const saved = await saveMemo({
+      ...data,
+      id: crypto.randomUUID(),
+      frameCode: '',
+      coverImageId: data.images[coverImageIndex]?.id ?? data.images[0]?.id ?? '',
+      favorite: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const seq = ++receiptSeq.current;
+    const paramCount = saved.groups.reduce((sum, group) => sum + group.params.length, 0);
+    setMemos(previous => [saved, ...previous]);
+    setReceipt({ id: saved.id, seq });
+    setSearch(''); setQuery(''); setFilter('all'); setCategory('all'); setFavorites(false);
+    setClipText(''); setClipFiles([]);
+    notify(
+      aiWarning
+        ? `已归入「${STYLE_CATEGORY_META[saved.category].label}」（${aiWarning}）`
+        : `${usedAI ? '千问 3.8 已识别并' : '已'}归入「${STYLE_CATEGORY_META[saved.category].label}」· 提取 ${paramCount} 项参数`,
+    );
+    requestAnimationFrame(() => document.querySelector('.saved-receipt')?.scrollIntoView({
+      block: 'center',
+      behavior: matchMedia('(prefers-reduced-motion: no-preference)').matches ? 'smooth' : 'instant',
+    }));
+  }
   const openNew = openClip;
   const stats = [['配方归档', memos.length], ['风格分类', new Set(memos.map(m => m.category)).size], ['灵感收藏', memos.filter(m => m.favorite).length]] as const;
 
@@ -254,7 +282,7 @@ export default function App() {
 
   return <>
     <InteractiveBackdrop />
-    <HeaderBar theme={theme} counts={{total: memos.length, categories: new Set(memos.map(m => m.category)).size, favorites: memos.filter(m => m.favorite).length}} hasApiKey={Boolean(settings.apiKey.trim())} onDemo={() => setDemoOpen(true)} onLibrary={() => { searchRef.current?.focus({preventScroll:true}); document.getElementById('library')?.scrollIntoView({ block: 'start' }); }} onTheme={toggleTheme} onNew={openNew} onSettings={() => setSettingsOpen(true)} busy={busy}
+    <HeaderBar theme={theme} counts={{total: memos.length, categories: new Set(memos.map(m => m.category)).size, favorites: memos.filter(m => m.favorite).length}} visionConfigured={isVisionReady(settings)} onDemo={() => setDemoOpen(true)} onLibrary={() => { searchRef.current?.focus({preventScroll:true}); document.getElementById('library')?.scrollIntoView({ block: 'start' }); }} onTheme={toggleTheme} onNew={openNew} onSettings={() => setSettingsOpen(true)} busy={busy}
       onExport={exportBackup} onImport={() => importRef.current?.click()} onClear={() => setClearOpen(true)}
       onRestore={() => void backupAction(async () => { const restored = await restoreSeedMemos(); await refresh(); notify(restored ? `已恢复 ${restored} 条示例配方` : '示例配方已齐全'); })} />
     <input type="file" ref={importRef} accept=".json,application/json" hidden onChange={event => {
@@ -286,9 +314,11 @@ export default function App() {
         <SmartNoteBento
           text={clipText}
           files={clipFiles}
+          settings={settings}
           onText={setClipText}
           onFiles={setClipFiles}
           onOpen={openClip}
+          onAutoSave={saveAutoClipped}
           onSample={text => setWorkbench({ initialText: text, isSampleInit: true, pastedFiles: [] })}
           draft={savedDraft}
           onResumeDraft={() => savedDraft && setWorkbench({ draft: savedDraft, pastedFiles: [] })}

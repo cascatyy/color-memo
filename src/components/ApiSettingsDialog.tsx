@@ -1,6 +1,6 @@
 import { CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, Plug } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { settingsForPreset, testAIConnection } from '../services/aiVision';
+import { isBuiltinSettings, settingsForPreset, testAIConnection } from '../services/aiVision';
 import { AI_PROVIDER_PRESETS, type AISettings } from '../types/memo';
 import { DialogShell } from './DialogShell';
 
@@ -14,6 +14,7 @@ export function ApiSettingsDialog({ settings, onSave, onClose }: {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; error?: boolean }>();
   const requireGemini = draft.provider === 'gemini';
+  const builtin = isBuiltinSettings(draft);
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const request = useRef<AbortController | null>(null);
@@ -55,7 +56,7 @@ export function ApiSettingsDialog({ settings, onSave, onClose }: {
   return <DialogShell title="API 设置" eyebrow={<><KeyRound size={14} /><span>视觉模型</span></>} className="settings-dialog" onClose={onClose}>
     {close => <>
       <div className="dialog-scroll settings-body">
-        <p className="muted">用于识别教程截图。密钥保存在此浏览器，识图时图片会发送到所选服务。</p>
+        <p className="muted">已默认内置「千问 3.8 Flash」视觉模型，所有用户开箱即用，无需手动配置 API Key；如需切换自有服务商，可在下方自由更改。</p>
         <form ref={formRef} id={formId} onSubmit={event => {
           event.preventDefault();
           if (busy) return;
@@ -71,12 +72,19 @@ export function ApiSettingsDialog({ settings, onSave, onClose }: {
               {(Object.entries(AI_PROVIDER_PRESETS) as [AISettings['presetId'], (typeof AI_PROVIDER_PRESETS)[AISettings['presetId']]][]).map(([id, preset]) =>
                 <button type="button" key={id} className="filter-option" aria-pressed={draft.presetId === id} onClick={() => choosePreset(id)}>{preset.label}</button>)}
             </div></div>
-            <label className="field">Base URL<input type="url" inputMode="url" value={draft.baseUrl} onChange={event => update({ baseUrl: event.target.value })} readOnly={requireGemini} required placeholder="https://example.com/v1" /></label>
-            <div className="field"><label htmlFor={`${formId}-key`}>API Key</label><div className="password-field">
-              <input id={`${formId}-key`} type={visible ? 'text' : 'password'} value={draft.apiKey} autoComplete="off" spellCheck={false} placeholder="输入你的 API Key" onChange={event => update({ apiKey: event.target.value })} />
-              <button type="button" className="icon-button" aria-label={visible ? '隐藏密钥' : '显示密钥'} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button>
-            </div></div>
-            <label className="field">模型<input value={draft.model} autoComplete="off" spellCheck={false} placeholder="输入支持图片的模型名称" required onChange={event => update({ model: event.target.value })} /></label>
+            <label className="field">Base URL<input type="url" inputMode="url" value={draft.baseUrl} onChange={event => update({ baseUrl: event.target.value })} readOnly={requireGemini || builtin} required placeholder="https://example.com/v1" /></label>
+            {builtin ? (
+              <div className="field">
+                <span>API Key</span>
+                <p className="field-hint">千问通过云端代理连接，无需填写密钥。</p>
+              </div>
+            ) : (
+              <div className="field"><label htmlFor={`${formId}-key`}>API Key</label><div className="password-field">
+                <input id={`${formId}-key`} type={visible ? 'text' : 'password'} value={draft.apiKey} autoComplete="off" spellCheck={false} placeholder="输入你的 API Key" onChange={event => update({ apiKey: event.target.value })} />
+                <button type="button" className="icon-button" aria-label={visible ? '隐藏密钥' : '显示密钥'} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+              </div></div>
+            )}
+            <label className="field">模型<input value={draft.model} autoComplete="off" spellCheck={false} readOnly={builtin} placeholder="输入支持图片的模型名称" required onChange={event => update({ model: event.target.value })} /></label>
           </fieldset>
         </form>
         <div role="status" className={`dialog-status${status?.error ? ' danger-text' : ''}`}>{status && !status.error && <CheckCircle2 size={15} />}{status?.text}</div>

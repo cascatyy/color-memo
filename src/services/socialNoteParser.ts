@@ -1,5 +1,7 @@
+import { API_ORIGIN } from '../config/api';
 import { inferStyleCategory, MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, type AISettings, type ColorParamGroup, type ExtractedMemo, type SourceApp, type StoredImage } from '../types/memo';
 import { assetUrl, compressImageFile } from '../utils/webPlatform';
+import { extractParamsFromSocialNote, isVisionReady } from './aiVision';
 
 type Parameter = [key: string, aliases: string, text?: true];
 const MIXER = 'HSL / 混色器';
@@ -62,7 +64,7 @@ const keyPatterns = aliases.map(item => ({ ...item, pattern: new RegExp('^(?:' +
 const numberStart = new RegExp('^' + numericValue + '(?![\\d.a-z]|[+-]\\d)', 'i');
 const colorPrefix = new RegExp(wordStart + '(' + colors.map(([, names]) => names).join('|') + ')(?:\\s*hsl|(?![a-z]))\\s*[:=]?[ \\t]*', 'giu');
 const channelValues = new RegExp(wordStart + '(' + channels.map(([, names]) => names).join('|') + ')(?![a-z])' + separator + '(' + numericValue + ')(?![\\d.a-z])', 'giu');
-const sourceLink = /(?:https?:\/\/)?(?:[a-z\d-]+\.)*(?:xhslink\.com|xiaohongshu\.com|douyin\.com|iesdouyin\.com)(?=[:/?#\s，。！、；,)]|$)(?:[:/?#][^\s<>“”‘’"'，。！、；【】\u3000-\u9fff]*)?/gi;
+const sourceLink = /(?:https?:\/\/)?(?:[a-z\d-]+\.)*(?:xhslink\.(?:com|cn)|xiaohongshu\.com|rednote\.com|douyin\.com|iesdouyin\.com)(?=[:/?#\s，。！、；,)]|$)(?:[:/?#][^\s<>“”‘’"'，。！、；【】\u3000-\u9fff]*)?/gi;
 const anyUrl = /https?:\/\/[^\s<>“”‘’"'，。！、；【】\u3000-\u9fff]+/gi;
 const shareNoise = /(?:复制(?:本条|此条|这条)?(?:信息|口令|链接)?(?:后)?[，,\s]*(?:打开|到|去).*(?:小红书|抖音).*|打开(?:小红书|抖音).*(?:查看|观看|搜索).*|来小红书[，,]?\s*发现.*)$/i;
 const hashtag = /#([\p{L}\p{N}_-]+)(?:\[话题\])?#?/gu;
@@ -187,43 +189,55 @@ export function parseNoteLocally(input: string): ExtractedMemo {
   return result;
 }
 
-interface SocialPreview { title: string; description: string; images: string[]; resolvedUrl?: string }
+interface SocialPreview { title: string; description: string; images: string[]; resolvedUrl?: string; fallbackOnly?: boolean }
 
-async function fetchPreview(url: string): Promise<SocialPreview | undefined> {
+async function requestPreview(endpoint: string, url: string, signal?: AbortSignal): Promise<SocialPreview | undefined> {
   try {
-    const response = await fetch(assetUrl('api/parse-social-note'), {
+    const timeout = AbortSignal.timeout(25_000);
+    const response = await fetch(endpoint, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
-      signal: AbortSignal.timeout(19_000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) return;
-    const data = await response.json() as Partial<SocialPreview>;
-    return {
-      title: typeof data.title === 'string' ? data.title : '',
+    const data = await response.json() as Partial<SocialPreview> | null;
+    if (!data || data.fallbackOnly) return;
+    const title = typeof data.title === 'string' && !/^(?:小红书|抖音|RedNote)(?:$|\s*[-–—|·])/iu.test(data.title)
+      ? data.title : '';
+    const preview = {
+      title,
       description: typeof data.description === 'string' ? data.description : '',
       images: Array.isArray(data.images) ? data.images.filter(image => typeof image === 'string' &&
         /^data:image\/(?:jpeg|png|webp|avif|gif);base64,/i.test(image)) : [],
       resolvedUrl: typeof data.resolvedUrl === 'string' ? noteUrl(data.resolvedUrl) : undefined,
     };
-  } catch {
+    if (preview.title || preview.description || preview.images.length) return preview;
+  } catch (error) {
+    if (signal?.aborted) throw error;
     // A missing proxy or unavailable share page still leaves the pasted content usable.
   }
 }
 
-export async function readLinkedNote(url: string) {
-  const preview = await fetchPreview(url);
-  if (!preview || (!preview.title && !preview.description && !preview.images.length)) throw new Error('没有读到笔记内容，可以粘贴原文或直接保存截图。');
+async function fetchPreview(url: string, signal?: AbortSignal): Promise<SocialPreview | undefined> {
+  const preview = await requestPreview(API_ORIGIN + '/api/parse-social-note', url, signal);
+  if (preview || !import.meta.env.DEV) return preview;
+  return requestPreview(assetUrl('api/parse-social-note'), url, signal);
+}
+
+export async function readLinkedNote(url: string, signal?: AbortSignal) {
+  const preview = await fetchPreview(url, signal);
+  if (!preview) throw new Error('没有读到笔记内容，可以粘贴原文或直接保存截图。');
   const text = [preview.title, preview.description].filter(Boolean).join('\n');
   return { ...parseNoteLocally(text), note: text, sourceUrl: preview.resolvedUrl ?? url, files: await previewFiles(preview) };
 }
 
-async function prepareImages(files: File[]): Promise<StoredImage[]> {
-  const results = await Promise.allSettled(files.slice(0, MAX_MEMO_IMAGES).map(file => compressImageFile(file)));
+async function prepareImages(files: File[], maxEdge = 1280): Promise<StoredImage[]> {
+  const results = await Promise.allSettled(files.slice(0, MAX_MEMO_IMAGES).map(file => compressImageFile(file, maxEdge, 0.85)));
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
 }
 
 async function previewFiles(preview?: SocialPreview): Promise<File[]> {
   if (!preview) return [];
-  const results = await Promise.allSettled(preview.images.slice(0, 4).map(async (url, index) => {
+  const results = await Promise.allSettled(preview.images.slice(0, MAX_MEMO_IMAGES).map(async (url, index) => {
     const blob = await (await fetch(url)).blob();
     return new File([blob], '笔记图片 ' + (index + 1), { type: blob.type });
   }));
@@ -286,32 +300,78 @@ export function createPaletteCover(category: ExtractedMemo['category']): StoredI
   return { id: crypto.randomUUID(), dataUrl: canvas.toDataURL('image/jpeg', 0.88), name: label + ' · 调色封面', width, height, kind: 'palette' };
 }
 
-export async function parseSocialNote(text: string, files: File[], _settings: AISettings,
-  onStage: (stage: 1 | 2) => Promise<void> = async () => {}): Promise<ExtractedMemo & { images: StoredImage[] }> {
+export async function parseSocialNote(
+  text: string,
+  files: File[],
+  settings: AISettings,
+  onStage: (stage: 0 | 1 | 2 | 3) => Promise<void> | void = () => {},
+  signal?: AbortSignal,
+): Promise<ExtractedMemo & { images: StoredImage[]; usedAI: boolean; aiWarning?: string }> {
+  await onStage(0);
   const url = noteUrl(text);
   const { hasTitle, ...pasted } = readNote(text);
-  const [preview, attached] = await Promise.all([url ? fetchPreview(url) : undefined, prepareImages(files)]);
+  const [preview, attached] = await Promise.all([url ? fetchPreview(url, signal) : undefined, prepareImages(files)]);
+  if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
   const fetched = await prepareImages((await previewFiles(preview)).slice(0, MAX_MEMO_IMAGES - attached.length));
+  if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
   const images = [...attached, ...fetched];
-  const remoteTitle = preview?.title && !/^(?:小红书|抖音)(?:$|\s*[-–—|·])/u.test(preview.title) ? preview.title : '';
-  const noteText = [...new Set([remoteTitle, text, preview?.description].filter(Boolean))].join('\n');
+  const remoteTitle = preview?.title;
+  const noteText = [...new Set([remoteTitle, preview?.description, text].filter(Boolean))].join('\n');
   const local = preview ? parseNoteLocally(noteText) : pasted;
   if (preview) {
     local.groups = mergeGroups(pasted.groups, local.groups);
-    if (hasTitle) local.title = pasted.title;
+    if (remoteTitle) local.title = remoteTitle;
+    else if (hasTitle) local.title = pasted.title;
     if (pasted.sourceApp !== 'other') local.sourceApp = pasted.sourceApp;
     local.category = inferStyleCategory(local);
   }
   local.sourceUrl = preview?.resolvedUrl ?? url;
   if (fetched.length) local.coverImageIndex = attached.length;
-  await onStage(1);
 
-  if (files.length && !images.length && !text.trim()) throw new Error('无法读取所附截图，请重新选择图片。');
-  if (!images.length && !text.trim() && !local.groups.length) throw new Error('先添加截图或笔记文字。');
+  const localParamCount = local.groups.reduce((sum, group) => sum + group.params.length, 0);
+  if (url && !preview && !attached.length && !localParamCount && !hasTitle && !local.note) {
+    throw new Error('暂未读取到该分享链接的正文与图片，可以粘贴原文或添加截图。');
+  }
+  let usedAI = false;
+  let aiWarning: string | undefined;
+
+  // Call built-in / configured multimodal AI whenever images are present or text alone has few parameters
+  const shouldUseAI = isVisionReady(settings) && (images.length > 0 || localParamCount < 2 || Boolean(url));
+  if (shouldUseAI) {
+    await onStage(1);
+    try {
+      const aiResult = await extractParamsFromSocialNote(noteText || text, images, settings, signal);
+      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      usedAI = true;
+      const aiParamCount = aiResult.groups.reduce((sum, group) => sum + group.params.length, 0);
+      if (aiParamCount > 0) {
+        local.groups = mergeGroups(aiResult.groups, local.groups);
+      }
+      if (aiResult.title.trim()) local.title = aiResult.title.trim();
+      if (aiResult.sourceApp !== 'other') local.sourceApp = aiResult.sourceApp;
+      local.category = aiResult.category;
+      if (aiResult.tags.length) local.tags = [...new Set([...aiResult.tags, ...local.tags])].slice(0, 4);
+      if (aiResult.note.trim()) {
+        local.note = aiResult.note.trim();
+      } else if (preview?.description) {
+        local.note = preview.description;
+      }
+      if (images.length) {
+        local.coverImageIndex = Math.max(0, Math.min(images.length - 1, aiResult.coverImageIndex));
+      }
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      aiWarning = error instanceof Error ? error.message : 'AI 识别暂不可用，已尝试按文字归档。';
+    }
+  }
+
   await onStage(2);
+  if (files.length && !images.length && !text.trim()) throw new Error('无法读取所附截图，请重新选择图片。');
+  if (!images.length && !text.trim() && !local.groups.length) throw new Error('先粘贴小红书/抖音链接、笔记文字或添加截图。');
+  await onStage(3);
   if (!images.length) {
     const cover = createPaletteCover(local.category);
     if (cover) images.push(cover);
   }
-  return { ...local, images };
+  return { ...local, images, usedAI, aiWarning };
 }

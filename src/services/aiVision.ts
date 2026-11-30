@@ -4,6 +4,14 @@ import { blobToDataUrl, loadImage, resolveImageUrl } from '../utils/webPlatform'
 const STORAGE_KEY = 'colormemo-ai-settings';
 const GEMINI_BASE = AI_PROVIDER_PRESETS.gemini.baseUrl;
 
+export function isBuiltinSettings(settings: Pick<AISettings, 'presetId'>): boolean {
+  return settings.presetId === 'qianwen_builtin';
+}
+
+export function isVisionReady(settings: AISettings): boolean {
+  return isBuiltinSettings(settings) || Boolean(settings.apiKey.trim());
+}
+
 export function settingsForPreset(presetId: AISettings['presetId']): AISettings {
   const { provider, baseUrl, model } = AI_PROVIDER_PRESETS[presetId];
   return { presetId, provider, baseUrl, model, apiKey: '' };
@@ -12,38 +20,55 @@ export function settingsForPreset(presetId: AISettings['presetId']): AISettings 
 export function loadAISettings(): AISettings {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<AISettings> | null;
+    if (saved?.presetId === 'qianwen_builtin') {
+      const builtin = settingsForPreset('qianwen_builtin');
+      if (saved.apiKey !== '' || saved.baseUrl !== builtin.baseUrl ||
+        saved.provider !== builtin.provider || saved.model !== builtin.model) {
+        saveAISettings(builtin);
+      }
+      return builtin;
+    }
     if (saved && typeof saved.presetId === 'string' && Object.hasOwn(AI_PROVIDER_PRESETS, saved.presetId) &&
       (saved.provider === 'openai_compatible' || saved.provider === 'gemini') &&
       typeof saved.baseUrl === 'string' && typeof saved.apiKey === 'string' && typeof saved.model === 'string') {
       const { presetId, provider, baseUrl, apiKey, model } = saved as AISettings;
-      return { presetId, provider, baseUrl, apiKey, model };
+      if (apiKey.trim()) return { presetId, provider, baseUrl, apiKey, model };
     }
   } catch {
-    // Unavailable or malformed browser storage falls back to the default preset.
+    // Unavailable or malformed browser storage falls back to the built-in preset.
   }
-  return settingsForPreset('dashscope');
+  return settingsForPreset('qianwen_builtin');
 }
 
 export function saveAISettings(settings: AISettings): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  const safeSettings = isBuiltinSettings(settings) ? settingsForPreset('qianwen_builtin') : settings;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(safeSettings));
 }
 
-const VISION_PROMPT = `你是熟悉小红书和抖音摄影教程的调色助理。按收到的顺序检查全部图片（索引从 0 开始），识别照片编辑器界面、作者配方文字与成片示例。
+const VISION_PROMPT = `你是熟悉小红书和抖音摄影教程的调色助理。按收到的顺序检查全部图片（索引从 0 开始），同时结合文字内容，精准识别照片编辑器界面截图、作者配方文字与成片示例。
 
 - iPhone 相册：识别圆形滑块图标并结合所在顺序及界面文字判断参数。常见顺序为曝光、鲜明度（Brilliance）、高光、阴影、对比度、亮度、黑点、饱和度、自然饱和度、色温、色调、锐度、清晰度、降噪、晕影。不要把鲜明度和自然饱和度混为一项。
-- Lightroom / Camera Raw：区分曝光 EV、白色色阶、黑色色阶、色温 K、色调、纹理、清晰度、去朦胧和曲线。混色器按所选色点辨认红、橙、黄、绿、青（Aqua）、蓝、紫、洋红，并将颜色与通道写在参数名里，如“橙色明度”。
+- Lightroom / Camera Raw：区分基本面板（色温 K、色调、曝光度 EV、对比度、高光、阴影、白色色阶、黑色色阶、纹理、清晰度、去朦胧、鲜艳度/自然饱和度、饱和度）、色调曲线、混色器/HSL（标明颜色与通道，如“橙色明度”）、颜色分级（高光/阴影/中间调/混合/平衡）与相机校准（阴影色调、红/绿/蓝原色色相与饱和度）。
 - 醒图：识别光感、亮度、结构、HSL、滤镜名称与滤镜强度。光感与亮度分别记录；HSL 要写明颜色及通道。
 - 富士胶片：提取胶片模拟、动态范围、白平衡／偏移（如 R+2 B-4）、颗粒大小和强度、色彩效果、蓝色彩效果、高光／阴影色调、色彩、锐度、高 ISO 降噪、清晰度和曝光补偿。保留配方原文中的模式名与单位。
 
-将参数组织到合适的组（光效、颜色、HSL / 混色器、曲线与细节、胶片配方等）。仅记录清晰可读或可由界面明确识别的值，保留原值、明确的正负号、单位和小数位；不要填补看不清的数值。合并重复记录，把值冲突、难以还原的曲线、拍摄建议或滤镜备注写到 note 供用户核对。若图片中没有参数，groups 为空数组，并在 note 说明。选择最像完整成片的一张作为 coverImageIndex，只有界面截图时选最能代表教程的截图。拟一个精炼中文标题及 2–4 个中文风格或场景标签。
+将参数组织到清晰分组（光效、颜色、HSL / 混色器、颜色分级、曲线与细节、相机校准、胶片配方等）。仅记录清晰可读或可由界面明确识别的值，保留原值、明确的正负号、单位和小数位；不要编造看不清的数值。合并重复记录，把曲线思路、径向蒙版建议或拍摄备注写到 note 供跟调参考。若图片和文字中均无参数，groups 为空数组并在 note 说明。选择最像完整成片的一张作为 coverImageIndex（通常索引 0 是封面成片）。根据风格、场景和器材拟一个精炼优雅、不含表情符号和“｜附参数”等引流后缀的中文标题（如「日系扫街胶片 · 理光 GR3」），并给出 2–4 个中文风格或场景标签，准确归入七大分类之一。
 
 只返回 JSON 对象，无 Markdown，无额外说明。结构如下：
-{"title":"中文标题","sourceApp":"iphone|lightroom|xingtu|fujifilm|ps_acr|other 六选一","category":"portrait|film|airy|sunset|nature|night|lifestyle 七选一","tags":["风格","场景"],"coverImageIndex":0,"groups":[{"groupName":"光效","params":[{"key":"曝光","value":"+0.35","hint":"可省略的简短提示"}]}],"note":"作者建议或识别备注"}`;
+{"title":"精炼中文标题","sourceApp":"iphone|lightroom|xingtu|fujifilm|ps_acr|other 六选一","category":"portrait|film|airy|sunset|nature|night|lifestyle 七选一","tags":["风格","场景"],"coverImageIndex":0,"groups":[{"groupName":"光效","params":[{"key":"曝光","value":"+0.35","hint":"可省略的简短提示"}]}],"note":"调色思路、曲线/蒙版建议或识别备注"}`;
 
 function requestConfig(settings: AISettings) {
+  if (isBuiltinSettings(settings)) {
+    const { baseUrl, model } = AI_PROVIDER_PRESETS.qianwen_builtin;
+    return {
+      url: baseUrl + '/chat/completions',
+      headers: { 'Content-Type': 'application/json' } as HeadersInit,
+      model,
+    };
+  }
   const apiKey = settings.apiKey.trim();
   const model = settings.model.trim();
-  if (!apiKey) throw new Error('请先在 API 设置中填写 API Key，或试用演示识图。');
+  if (!apiKey) throw new Error('请先在 API 设置中填写 API Key，或切换回内置千问 3.8 Flash。');
   if (!model) throw new Error('请填写模型名称。');
 
   if (settings.provider === 'gemini') {
@@ -98,18 +123,21 @@ async function requestText(settings: AISettings, prompt: string, inputs: StoredI
     const failedNames = inputs.map(item => item.name).join('、');
     throw new Error(`无法读取所选图片（${failedNames}），请重新选择清晰截图。`);
   }
-  const gemini = settings.provider === 'gemini';
+  const builtin = isBuiltinSettings(settings);
+  const gemini = !builtin && settings.provider === 'gemini';
   const vision = images.length > 0;
+  const disableThinking = !gemini && /qwen3/i.test(model);
   const body = gemini ? {
     contents: [{ role: 'user', parts: [{ text: prompt }, ...images.map(geminiImage)] }],
     ...(vision && { generationConfig: { responseMimeType: 'application/json' } }),
   } : {
     model,
+    ...(disableThinking && { enable_thinking: false }),
     messages: [{ role: 'user', content: vision
       ? [{ type: 'text', text: prompt }, ...images.map(data => ({ type: 'image_url', image_url: { url: data } }))]
       : prompt }],
   };
-  const timeout = AbortSignal.timeout(vision ? 90_000 : 25_000);
+  const timeout = AbortSignal.timeout(vision ? 110_000 : 30_000);
   let response: Response;
   try {
     response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body),
@@ -120,7 +148,9 @@ async function requestText(settings: AISettings, prompt: string, inputs: StoredI
     throw new Error('无法连接 API。请检查网络、Base URL，以及服务是否允许浏览器跨域请求（CORS）。');
   }
 
-  if (response.status === 401 || response.status === 403) throw new Error('API Key 无效，或当前密钥没有模型访问权限。');
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(builtin ? '千问云端识图暂不可用，请稍后再试。' : 'API Key 无效，或当前密钥没有模型访问权限。');
+  }
   if (gemini && response.status === 400) {
     const payload = await response.json().catch(() => null) as { error?: { details?: { reason?: string }[] } } | null;
     if (payload?.error?.details?.some(detail => detail.reason === 'API_KEY_INVALID')) throw new Error('Gemini API Key 无效，请检查密钥。');
@@ -160,17 +190,19 @@ function parseExtraction(text: string, imageCount: number): ExtractedMemo {
   }
   if (!value || typeof value !== 'object') throw invalid();
   const { title, sourceApp, tags, category, coverImageIndex, groups, note } = value;
-  if (typeof title !== 'string' || !title.trim() || !isSourceApp(sourceApp) || !Array.isArray(tags) ||
-    !tags.every(tag => typeof tag === 'string') || typeof coverImageIndex !== 'number' ||
-    !Number.isInteger(coverImageIndex) || coverImageIndex < 0 || coverImageIndex >= Math.max(1, imageCount) ||
-    !Array.isArray(groups) || typeof note !== 'string') throw invalid();
+  if (typeof title !== 'string' || !title.trim() || !Array.isArray(groups)) throw invalid();
+  const safeApp = isSourceApp(sourceApp) ? sourceApp : 'other';
+  const safeTags = Array.isArray(tags) ? tags.filter((tag): tag is string => typeof tag === 'string') : [];
+  const rawCover = typeof coverImageIndex === 'number' && Number.isFinite(coverImageIndex) ? Math.trunc(coverImageIndex) : 0;
+  const safeCover = Math.max(0, Math.min(Math.max(0, imageCount - 1), rawCover));
+  const safeNote = typeof note === 'string' ? note : '';
 
   const mergedGroups: ExtractedMemo['groups'] = [];
   const seenParams = new Map<string, { value: string; hint?: string }>();
   const conflicts: string[] = [];
 
   for (const group of groups) {
-    if (typeof group?.groupName !== 'string' || !group.groupName.trim() || !Array.isArray(group.params)) throw invalid();
+    if (typeof group?.groupName !== 'string' || !group.groupName.trim() || !Array.isArray(group.params)) continue;
     const groupName = group.groupName.trim();
     let targetGroup = mergedGroups.find(item => item.groupName.toLowerCase() === groupName.toLowerCase());
     if (!targetGroup) {
@@ -178,11 +210,11 @@ function parseExtraction(text: string, imageCount: number): ExtractedMemo {
       mergedGroups.push(targetGroup);
     }
     for (const param of group.params as ({ key?: unknown; value?: unknown; hint?: unknown } | null)[]) {
-      if (typeof param?.key !== 'string' || !param.key.trim() || typeof param.value !== 'string' || !param.value.trim() ||
-        (param.hint !== undefined && typeof param.hint !== 'string')) throw invalid();
+      const rawVal = typeof param?.value === 'number' ? String(param.value) : param?.value;
+      if (typeof param?.key !== 'string' || !param.key.trim() || typeof rawVal !== 'string' || !rawVal.trim()) continue;
       const key = param.key.trim();
-      const val = normalizeValueText(param.value);
-      const hint = param.hint?.trim();
+      const val = normalizeValueText(rawVal);
+      const hint = typeof param.hint === 'string' && param.hint.trim() ? param.hint.trim() : undefined;
       const normKey = key.toLowerCase();
       const existing = seenParams.get(normKey);
       if (existing) {
@@ -196,11 +228,11 @@ function parseExtraction(text: string, imageCount: number): ExtractedMemo {
 
   const finalGroups = mergedGroups.filter(group => group.params.length > 0);
   const conflictNote = conflicts.length ? `【多图数值核对】${[...new Set(conflicts)].join('；')}` : '';
-  const mergedNote = [note.trim(), conflictNote].filter(Boolean).join('\n');
+  const mergedNote = [safeNote.trim(), conflictNote].filter(Boolean).join('\n');
 
   return {
-    title: title.trim(), sourceApp, tags: [...new Set<string>(tags.map(tag => tag.trim()).filter(Boolean))].slice(0, 4),
-    coverImageIndex, note: mergedNote, category: isStyleCategory(category) ? category : inferStyleCategory({ title, tags, note: mergedNote, sourceApp }),
+    title: title.trim(), sourceApp: safeApp, tags: [...new Set<string>(safeTags.map(tag => tag.trim()).filter(Boolean))].slice(0, 4),
+    coverImageIndex: safeCover, note: mergedNote, category: isStyleCategory(category) ? category : inferStyleCategory({ title, tags: safeTags, note: mergedNote, sourceApp: safeApp }),
     groups: finalGroups,
   };
 }

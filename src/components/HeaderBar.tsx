@@ -7,7 +7,7 @@ export type Theme = 'dark' | 'light';
 
 interface HeaderBarProps {
   theme: Theme;
-  hasApiKey: boolean;
+  visionConfigured: boolean;
   counts: { total: number; categories: number; favorites: number };
   onTheme: () => void;
   onLibrary: () => void;
@@ -21,7 +21,7 @@ interface HeaderBarProps {
   busy: boolean;
 }
 
-export function HeaderBar({ theme, hasApiKey, counts, onTheme, onDemo, onLibrary, onNew, onSettings, onExport, onImport, onRestore, onClear, busy }: HeaderBarProps) {
+export function HeaderBar({ theme, visionConfigured, counts, onTheme, onDemo, onLibrary, onNew, onSettings, onExport, onImport, onRestore, onClear, busy }: HeaderBarProps) {
   const magnet = useMagnetic();
   const libraryMagnet = useMagnetic();
   const dataMenu = useRef<HTMLDetailsElement>(null);
@@ -74,7 +74,7 @@ export function HeaderBar({ theme, hasApiKey, counts, onTheme, onDemo, onLibrary
               <p className="menu-counts">{counts.total} 条配方 · {counts.categories} 种风格 · {counts.favorites} 条收藏</p>
               <button type="button" onClick={() => backupAction(onDemo)}><Aperture size={15} />调色效果演示</button>
               <button type="button" onClick={() => backupAction(onTheme)}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}{theme === "dark" ? "切换到纸本模式" : "切换到暗房模式"}</button>
-              <button type="button" onClick={() => backupAction(onSettings)}><SlidersHorizontal size={15} />云端识图设置{hasApiKey && " · 已配置"}</button>
+              <button type="button" onClick={() => backupAction(onSettings)}><SlidersHorizontal size={15} />AI 识图设置{visionConfigured && " · 已配置"}</button>
               <button type="button" disabled={busy} onClick={() => backupAction(onExport)}><Download size={15} />导出备份包</button>
               <button type="button" disabled={busy} onClick={() => backupAction(onImport)}><Upload size={15} />导入恢复备份</button>
               <button type="button" disabled={busy} onClick={() => backupAction(onRestore)}><RotateCcw size={15} />恢复示例</button>

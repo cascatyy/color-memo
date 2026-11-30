@@ -488,6 +488,8 @@ svg { flex-shrink: 0; }
 .smart-submit .clipper-submit { min-height: 3.05rem; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; width: 100%; padding: 0.55rem 0.8rem; border-radius: 2px; box-shadow: 2px 2px 0 var(--print-shadow); text-align: left; font: 900 clamp(1.17rem, 1rem + 0.4vw, 1.45rem)/1.2 var(--font-serif-zh); }
 .clipper-submit:disabled { opacity: 0.76; }
 .clipper-submit:active:not(:disabled) { box-shadow: inset 2px 2px 0 var(--print-shadow); }
+.clipper-sub-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; }
+.clipper-secondary-btn { min-height: 2rem; padding: 0.2rem 0.55rem; font-size: 0.75rem; color: var(--text-secondary); }
 .parse-stages { display: flex; flex-wrap: wrap; gap: 0.35rem 0.65rem; list-style: none; margin: 0; padding: 0; }
 .parse-stages li { display: flex; align-items: center; gap: 0.25rem; color: var(--text-secondary); font-size: 0.6875rem; }
 .parse-stages i { display: grid; place-items: center; width: 0.9rem; aspect-ratio: 1; border: 1px solid var(--border-visible); border-radius: 2px; }

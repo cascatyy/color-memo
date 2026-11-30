@@ -1,3 +1,5 @@
+import { API_ORIGIN } from '../config/api';
+
 export type SourceApp = 'lightroom' | 'iphone' | 'xingtu' | 'fujifilm' | 'ps_acr' | 'other';
 
 export type StyleCategory = 'portrait' | 'film' | 'airy' | 'sunset' | 'nature' | 'night' | 'lifestyle';
@@ -110,7 +112,7 @@ export type AIProviderType = 'openai_compatible' | 'gemini';
 
 export interface AISettings {
   provider: AIProviderType;
-  presetId: 'dashscope' | 'gemini' | 'openai' | 'siliconflow' | 'custom';
+  presetId: 'qianwen_builtin' | 'dashscope' | 'gemini' | 'openai' | 'siliconflow' | 'custom';
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -167,6 +169,10 @@ export const SOURCE_APP_META: Record<SourceApp, {
 export const AI_PROVIDER_PRESETS: Record<AISettings['presetId'], Omit<AISettings, 'presetId' | 'apiKey'> & {
   label: string;
 }> = {
+  qianwen_builtin: {
+    label: '千问 3.8 Flash（内置）', provider: 'openai_compatible',
+    baseUrl: API_ORIGIN + '/api/vision', model: 'qwen3.8-flash',
+  },
   dashscope: {
     label: '通义千问', provider: 'openai_compatible',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-vl-max',

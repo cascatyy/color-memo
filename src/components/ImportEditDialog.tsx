@@ -1,7 +1,7 @@
 import { Aperture, ImagePlus, Images, LoaderCircle, Plus, ScanText, Trash2, Upload, X, ZoomIn } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { SEED_MEMOS } from '../data/seedMemos';
-import { extractParamsFromImages } from '../services/aiVision';
+import { extractParamsFromImages, extractParamsFromSocialNote, isBuiltinSettings, isVisionReady } from '../services/aiVision';
 import { clearActiveDraft, saveActiveDraft } from '../services/db';
 import { extractParamsViaLocalOcr, type LocalOcrProgress } from '../services/localOcr';
 import { createPaletteCover, parseNoteLocally, readLinkedNote } from '../services/socialNoteParser';
@@ -257,17 +257,44 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
   }
 
   async function readLink() {
+    const abort = new AbortController();
+    request.current = abort;
     setWorking('link');
+    setStatus({ text: '正在抓取原笔记图文，并由 AI 识别参数…' });
     try {
-      const result = await readLinkedNote(sourceUrl.trim());
-      if (!mounted.current) return;
-      setCandidate(result);
+      const result = await readLinkedNote(sourceUrl.trim(), abort.signal);
+      if (!mounted.current || abort.signal.aborted) return;
       if (result.files.length) appendFiles(result.files);
-      setStatus({text: '已读取原笔记，可以核对并补入空白项。'});
+      let finalCandidate: ExtractedMemo = result;
+      if (isVisionReady(settings) && (result.files.length > 0 || !result.groups.length)) {
+        try {
+          const compressed = (await Promise.allSettled(
+            result.files.slice(0, MAX_MEMO_IMAGES).map(file => compressImageFile(file, 1280, 0.85)),
+          )).flatMap(item => item.status === 'fulfilled' ? [item.value] : []);
+          if (!abort.signal.aborted && (compressed.length > 0 || result.note.trim())) {
+            const ai = await extractParamsFromSocialNote(result.note, compressed, settings, abort.signal);
+            if (!abort.signal.aborted) {
+              finalCandidate = {
+                ...result,
+                ...ai,
+                groups: ai.groups.length ? ai.groups : result.groups,
+                sourceUrl: result.sourceUrl,
+                note: ai.note || result.note,
+              };
+            }
+          }
+        } catch {
+          // Keep local text parse fallback when AI fails.
+        }
+      }
+      if (!mounted.current || abort.signal.aborted) return;
+      setCandidate(finalCandidate);
+      const count = finalCandidate.groups.reduce((sum, group) => sum + group.params.length, 0);
+      setStatus({ text: count > 0 ? `已读取原笔记并识别出 ${count} 项候选参数，请核对后补入。` : '已读取原笔记图文，可以核对并补入空白项。' });
     } catch (error) {
-      if (mounted.current) setStatus({text: errorText(error, '读取失败，可以粘贴原文。'), error: true});
+      if (mounted.current && !abort.signal.aborted) setStatus({ text: errorText(error, '读取失败，可以粘贴原文。'), error: true });
     } finally {
-      if (mounted.current) setWorking(null);
+      if (mounted.current && request.current === abort) setWorking(null);
     }
   }
 
@@ -394,18 +421,27 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
                 <button
                   type="button"
                   className="button button-primary local-ocr-btn"
+                  disabled={busy || !!processing || !images.some(img => img.kind !== 'palette') || !isVisionReady(settings)}
+                  onClick={() => void extract()}
+                >
+                  {working === 'ai' ? <LoaderCircle className="spin" size={16} /> : <Aperture size={16} />}
+                  {working === 'ai' ? '千问 AI 识图中…' : isBuiltinSettings(settings) ? 'AI 识图（千问 3.8）' : 'AI 识图提取'}
+                </button>
+                <button
+                  type="button"
+                  className="button button-quiet"
                   disabled={busy || !!processing || !images.some(img => img.kind !== 'palette')}
                   onClick={() => void runLocalOcr()}
                 >
                   {working === 'ocr' ? <LoaderCircle className="spin" size={16} /> : <ScanText size={16} />}
-                  {working === 'ocr' ? '正在本机识图…' : '本机识别截图文字'}
+                  {working === 'ocr' ? '本机识图中…' : '本机离线识图'}
                 </button>
                 {!images.some(img => img.kind !== 'palette') && !busy && (
                   <button type="button" className="button button-quiet" onClick={loadOcrDemoScreenshot}>
                     <ImagePlus size={15} />载入示例截图
                   </button>
                 )}
-                {working === 'ocr' && (
+                {(working === 'ocr' || working === 'ai' || working === 'link') && (
                   <button type="button" className="button button-quiet" onClick={cancelRecognition}>取消识别</button>
                 )}
               </div>
@@ -415,12 +451,10 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
                   <small className="mono">{ocrProgress.message}</small>
                 </div>
               )}
-              <p className="field-hint">截图全程留在本机浏览器识别，无需 API Key；首次加载后支持断网离线使用。</p>
+              <p className="field-hint">已内置千问 3.8 Flash 视觉识图（免配置密钥），也支持切换本机离线 OCR。</p>
             </div>
-            <details className="cloud-options"><summary>云端识图与示例</summary>
-              <p>云端识图会将当前 {images.length} 张图片发送至 {settings.baseUrl || '所配置的服务'}。{!settings.apiKey && '可在「更多」中配置密钥。'}</p>
-              <button type="button" className="button button-quiet" disabled={busy || !!processing || !images.length || !settings.apiKey} onClick={() => void extract()}><Aperture size={16} />{working === 'ai' ? '正在识别…' : '发送图片并识别'}</button>
-              {working === 'ai' && <button type="button" className="button button-quiet" onClick={cancelRecognition}>取消识别</button>}
+            <details className="cloud-options"><summary>模型信息与示例</summary>
+              <p>当前视觉模型：{settings.model}（{isBuiltinSettings(settings) ? '已内置免配置' : settings.baseUrl || '自定义服务'}）。</p>
               <button type="button" className="button button-quiet" onClick={() => setSample(true)}><ImagePlus size={16} />试用示例</button>
             </details>
           </div>
@@ -501,7 +535,7 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
                 <button type="button" className="button button-quiet add-row" onClick={() => updateGroup(group.id, item => ({ ...item, params: [...item.params, { id: crypto.randomUUID(), key: '', value: '' }] }))}><Plus size={14} />添加参数</button>
               </section>)}
               <label className="field">原笔记链接<input value={sourceUrl} type="url" placeholder="https://" onChange={event => { setLinkEdited(true); setSourceUrl(event.target.value); }} /></label>
-              {/^https?:\/\/(?:[\w-]+\.)*(?:xhslink\.com|xiaohongshu\.com|douyin\.com|iesdouyin\.com)(?:[/?#]|$)/i.test(sourceUrl.trim()) && <button type="button" className="button button-quiet" onClick={() => void readLink()}>{working === 'link' ? '正在读取…' : '从链接读取笔记'}</button>}
+              {/^https?:\/\/(?:[\w-]+\.)*(?:xhslink\.(?:com|cn)|xiaohongshu\.com|rednote\.com|douyin\.com|iesdouyin\.com)(?:[/?#]|$)/i.test(sourceUrl.trim()) && <button type="button" className="button button-quiet" onClick={() => void readLink()}>{working === 'link' ? '正在读取并识别…' : '从链接读取笔记'}</button>}
             </fieldset>
           </form>
         </div>
