@@ -1,7 +1,10 @@
 import { Buffer } from 'node:buffer';
 
-const NOTE_DOMAINS = ['xhslink.com', 'xhslink.cn', 'xiaohongshu.com', 'rednote.com', 'douyin.com', 'iesdouyin.com'];
+const DOMESTIC_XHS_DOMAINS = ['xhslink.com', 'xhslink.cn', 'xiaohongshu.com'];
+const NOTE_DOMAINS = [...DOMESTIC_XHS_DOMAINS, 'rednote.com', 'douyin.com', 'iesdouyin.com'];
 const IMAGE_DOMAINS = ['xhscdn.com', 'xiaohongshu.com', 'douyinpic.com', 'byteimg.com'];
+const DOMESTIC_NOTES_ENDPOINT = 'http://127.0.0.1:17853/api/parse-social-note';
+const NOTE_FOUND_HEADER = 'X-ColorMemo-Note-Found';
 const MOBILE_AGENT =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const UPSTREAM_QWEN_URL = 'https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions';
@@ -231,7 +234,24 @@ async function fetchImageDataUrl(url, referer) {
   }
 }
 
-async function handleParseSocialNote(request, origin) {
+async function fetchDomesticNote(service, target, signal) {
+  try {
+    const timeout = AbortSignal.timeout(18_000);
+    const response = await service.fetch(new Request(DOMESTIC_NOTES_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: target.href }),
+      signal: AbortSignal.any([signal, timeout]),
+    }));
+    if (response.ok && response.headers.get(NOTE_FOUND_HEADER) === '1') return response;
+    await response.body?.cancel();
+    console.log(JSON.stringify({ event: 'domestic_note_unavailable', status: response.status }));
+  } catch (error) {
+    console.log(JSON.stringify({ event: 'domestic_note_request_failed', error: error instanceof Error ? error.name : 'UnknownError' }));
+  }
+}
+
+async function handleParseSocialNote(request, origin, domesticNotes) {
   if (request.method !== 'POST') {
     return jsonResponse({ error: '仅支持 POST 请求。' }, 405, origin);
   }
@@ -251,6 +271,15 @@ async function handleParseSocialNote(request, origin) {
   const target = typeof input === 'string' ? allowedUrl(input, NOTE_DOMAINS) : undefined;
   if (!target) {
     return jsonResponse({ error: '仅支持小红书或抖音公开分享链接。' }, 400, origin);
+  }
+
+  if (domesticNotes && allowedUrl(target.href, DOMESTIC_XHS_DOMAINS)) {
+    const result = await fetchDomesticNote(domesticNotes, target, request.signal);
+    if (result) {
+      const headers = corsHeaders(origin);
+      headers.set('Content-Type', 'application/json; charset=utf-8');
+      return new Response(result.body, { status: 200, headers });
+    }
   }
 
   try {
@@ -290,7 +319,7 @@ async function handleParseSocialNote(request, origin) {
         hasTitle: Boolean(meta.title),
       }),
     );
-    return jsonResponse(
+    const result = jsonResponse(
       {
         title: meta.title,
         description: meta.description,
@@ -300,6 +329,8 @@ async function handleParseSocialNote(request, origin) {
       200,
       origin,
     );
+    if (images.length || meta.description) result.headers.set(NOTE_FOUND_HEADER, '1');
+    return result;
   } catch (error) {
     console.error(
       JSON.stringify({
@@ -401,7 +432,7 @@ export default {
     }
 
     if (url.pathname === '/api/parse-social-note') {
-      return handleParseSocialNote(request, origin);
+      return handleParseSocialNote(request, origin, env.DOMESTIC_NOTES);
     }
 
     if (url.pathname === '/api/vision/chat/completions') {
