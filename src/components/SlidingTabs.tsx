@@ -17,7 +17,6 @@ export function SlidingTabs<T extends string>({ label, value, options, onChange 
     const measure = () => {
       stamp.style.setProperty('--stamp-x', selected.offsetLeft + 'px');
       stamp.style.setProperty('--stamp-width', selected.offsetWidth + 'px');
-      list.dataset.measured = '';
     };
     measure();
     const viewport = list.parentElement!;

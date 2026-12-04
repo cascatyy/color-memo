@@ -13,6 +13,10 @@ export function resolveImageUrl(dataUrl: string): string {
   return dataUrl.startsWith('/samples/') ? assetUrl(dataUrl) : dataUrl;
 }
 
+export function memoViewTransitionName(id: string): string {
+  return 'memo-' + id.replace(/[^a-zA-Z0-9-]/gu, char => '_' + char.codePointAt(0)!.toString(16) + '_');
+}
+
 let displayTransitions: boolean | undefined;
 
 export function canTransitionDisplay(): boolean {
@@ -34,9 +38,14 @@ export function canTransitionDisplay(): boolean {
 export function openModalDialog(dialog: HTMLDialogElement): void {
   if (dialog.open) return;
   dialog.removeAttribute('data-closing');
+  dialog.inert = false;
   dialog.returnValue = '';
   dialog.showModal();
   dialog.querySelector<HTMLElement>('[data-initial-focus]')?.focus({ preventScroll: true });
+}
+
+function supportsNativeDialogExit(): boolean {
+  return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
 }
 
 async function waitForDialogAnimations(dialog: HTMLDialogElement): Promise<void> {
@@ -47,29 +56,45 @@ async function waitForDialogAnimations(dialog: HTMLDialogElement): Promise<void>
       animation.effect.getComputedTiming().endTime !== Infinity,
   );
   if (!animations.length) return;
-  await Promise.race([
-    Promise.allSettled(animations.map(animation => animation.finished)),
-    new Promise(resolve => setTimeout(resolve, 1500)),
-  ]);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.allSettled(animations.map(animation => animation.finished)),
+      new Promise(resolve => { timeout = setTimeout(resolve, 1500); }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function closeTopLayer(dialog: HTMLDialogElement): Promise<void> {
   if (!dialog.open || dialog.hasAttribute('data-closing')) return;
+  const nativeExit = supportsNativeDialogExit();
   dialog.setAttribute('data-closing', '');
-  await waitForDialogAnimations(dialog);
-  if (dialog.open) dialog.close();
+  dialog.inert = true;
+  if (!nativeExit) await waitForDialogAnimations(dialog);
+  if (dialog.open && dialog.hasAttribute('data-closing')) dialog.close();
 }
 
 export function attachDialogBehaviors(dialog: HTMLDialogElement, options: { onClose?: () => void; allowDismiss?: () => boolean } = {}): () => void {
   let active = true;
+  const requestClose = () => {
+    if (dialog.open && !dialog.hasAttribute('data-closing') && options.allowDismiss?.() !== false) void closeTopLayer(dialog);
+  };
   const cancel = (event: Event) => {
     event.preventDefault();
-    if (options.allowDismiss?.() !== false) void closeTopLayer(dialog);
+    requestClose();
   };
-  const closed = () => {
+  const closed = async () => {
     dialog.returnValue = '';
+    if (dialog.hasAttribute('data-closing') && supportsNativeDialogExit()) {
+      // Keep the element mounted while the native top-layer transition finishes.
+      await waitForDialogAnimations(dialog);
+    }
+    if (!active || dialog.open) return;
     dialog.removeAttribute('data-closing');
-    if (active && !dialog.open) options.onClose?.();
+    dialog.inert = false;
+    options.onClose?.();
   };
   dialog.addEventListener('cancel', cancel);
   dialog.addEventListener('close', closed);
@@ -86,7 +111,7 @@ export function attachDialogBehaviors(dialog: HTMLDialogElement, options: { onCl
   const pointerUp = (event: PointerEvent) => {
     if (event.pointerId !== outsidePointer) return;
     outsidePointer = undefined;
-    if (isOutside(event) && options.allowDismiss?.() !== false) void closeTopLayer(dialog);
+    if (isOutside(event)) requestClose();
   };
   const pointerCancel = (event: PointerEvent) => {
     if (event.pointerId === outsidePointer) outsidePointer = undefined;
@@ -109,7 +134,11 @@ export function attachDialogBehaviors(dialog: HTMLDialogElement, options: { onCl
 
 let activeTransition: ViewTransition | undefined;
 
-export function runWithViewTransition(fn: () => void, focusTarget?: HTMLElement | null, captureRoot = false): void {
+export function runWithViewTransition(
+  fn: () => void,
+  focusTarget?: HTMLElement | null,
+  captureRoot: boolean | 'layout' = false,
+): void {
   const focus = () => focusTarget?.focus({ preventScroll: true });
   const root = document.documentElement;
   if (!document.startViewTransition || !matchMedia('(prefers-reduced-motion: no-preference)').matches || document.hidden) {
@@ -119,7 +148,8 @@ export function runWithViewTransition(fn: () => void, focusTarget?: HTMLElement 
   }
 
   activeTransition?.skipTransition();
-  root.toggleAttribute('data-theme-switching', captureRoot);
+  root.toggleAttribute('data-theme-switching', captureRoot === true);
+  root.toggleAttribute('data-density-switching', captureRoot === 'layout');
   const transition = document.startViewTransition(() => {
     flushSync(fn);
     focus();
@@ -131,6 +161,7 @@ export function runWithViewTransition(fn: () => void, focusTarget?: HTMLElement 
     if (activeTransition === transition) {
       activeTransition = undefined;
       root.removeAttribute('data-theme-switching');
+      root.removeAttribute('data-density-switching');
     }
   });
 }
@@ -143,20 +174,38 @@ export function imageFilesFromClipboard(clipboard: DataTransfer): File[] {
   return fromItems.length ? fromItems : Array.from(clipboard.files).filter(file => file.type.startsWith('image/'));
 }
 
-export function formatMemo(memo: ColorMemo): string {
+export function formatMemo(memo: ColorMemo, { paramsOnly = false } = {}): string {
+  const groups = memo.groups.map(group => [group.groupName, ...group.params.map(param =>
+    param.key + '：' + param.value + (param.hint ? '（' + param.hint + '）' : ''))].join('\n'));
+  if (paramsOnly) return groups.join('\n\n');
   return [memo.title, SOURCE_APP_META[memo.sourceApp].label, memo.tags.map(tag => '#' + tag).join(' '),
-    ...memo.groups.map(group => [group.groupName, ...group.params.map(param =>
-      param.key + '：' + param.value + (param.hint ? '（' + param.hint + '）' : ''))].join('\n')),
+    ...groups,
     memo.note ? '备注\n' + memo.note : '',
   ].filter(Boolean).join('\n\n');
 }
 
-export function loadImage(url: string): Promise<HTMLImageElement> {
+export function loadImage(url: string, crossOrigin?: 'anonymous'): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
+    if (crossOrigin) image.crossOrigin = crossOrigin;
     image.onload = () => resolve(image);
     image.onerror = () => reject(new Error('无法读取图片，请检查图片格式或重新选择。'));
     image.src = url;
+  });
+}
+
+export function downloadBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function encodeCanvas(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', quality?: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法生成图像，请重试。')), type, quality);
   });
 }
 
@@ -182,23 +231,29 @@ export async function compressImageFile(file: File, maxEdge = 1600, quality = 0.
     context.fillStyle = '#fff';
     context.fillRect(0, 0, width, height);
     context.drawImage(image, 0, 0, width, height);
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(result => result ? resolve(result) : reject(new Error('图片压缩失败。')), 'image/jpeg', quality);
-    });
+    const blob = await encodeCanvas(canvas, 'image/jpeg', quality);
     return { id: crypto.randomUUID(), dataUrl: await blobToDataUrl(blob), name: file.name || '剪贴板截图', width, height };
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-export function analyzeParamValue(value: string): { polarity: 'positive' | 'negative' | 'neutral'; magnitude: number } {
+export function parseParamNumber(value: string): { numeric: number; unit: string; fractional: boolean } | undefined {
   const normalized = value.trim().normalize('NFKC').replace(/^[−–]/, '-');
-  const match = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?:\/(\d+))?\s*(ev|%|档|格)?$/i.exec(normalized);
-  if (!match) return { polarity: 'neutral', magnitude: 0 };
+  const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\/(\d+))?\s*(ev|k|%|档|格)?$/i.exec(normalized);
+  if (!match) return;
 
   const numeric = Number(match[1]) / Number(match[2] ?? 1);
-  if (!Number.isFinite(numeric) || numeric === 0) return { polarity: 'neutral', magnitude: 0 };
+  if (Number.isFinite(numeric)) {
+    return { numeric, unit: match[3]?.toLowerCase() ?? '', fractional: Boolean(match[2]) || match[1].includes('.') };
+  }
+}
+
+export function analyzeParamValue(value: string): { polarity: 'positive' | 'negative' | 'neutral'; magnitude: number } {
+  const parsed = parseParamNumber(value);
+  if (!parsed?.numeric || parsed.unit === 'k') return { polarity: 'neutral', magnitude: 0 };
+  const { numeric, unit, fractional } = parsed;
   const absolute = Math.abs(numeric);
-  const scale = (match[3]?.toLowerCase() === 'ev' || match[2] || match[1].includes('.')) && absolute <= 5 ? 20 : 1;
+  const scale = (unit === 'ev' || fractional) && absolute <= 5 ? 20 : 1;
   return { polarity: numeric > 0 ? 'positive' : 'negative', magnitude: Math.min(100, absolute * scale) };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type KeyboardEventHandler, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { attachDialogBehaviors, closeTopLayer, openModalDialog } from '../utils/webPlatform';
 
@@ -8,11 +8,13 @@ interface DialogShellProps {
   className: string;
   dismiss?: 'any' | 'closerequest';
   allowDismiss?: () => boolean;
+  initialFocus?: 'close' | 'content';
+  onKeyDown?: KeyboardEventHandler<HTMLDialogElement>;
   onClose: () => void;
   children: (close: () => void) => ReactNode;
 }
 
-export function DialogShell({ title, eyebrow, className, dismiss = 'any', allowDismiss, onClose, children }: DialogShellProps) {
+export function DialogShell({ title, eyebrow, className, dismiss = 'any', allowDismiss, initialFocus = 'close', onKeyDown, onClose, children }: DialogShellProps) {
   const headingId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
@@ -28,16 +30,19 @@ export function DialogShell({ title, eyebrow, className, dismiss = 'any', allowD
     return detach;
   }, []);
 
-  const close = () => { if (dialogRef.current && allowRef.current?.() !== false) void closeTopLayer(dialogRef.current); };
+  const close = () => {
+    const dialog = dialogRef.current;
+    if (dialog?.open && !dialog.hasAttribute('data-closing') && allowRef.current?.() !== false) void closeTopLayer(dialog);
+  };
 
   return (
-    <dialog className={`dialog ${className}`} ref={dialogRef} aria-labelledby={headingId} closedby={dismiss}>
+    <dialog className={`dialog ${className}`} ref={dialogRef} aria-labelledby={headingId} closedby={dismiss} onKeyDown={onKeyDown}>
       <header className="dialog-header">
         <div>
           {eyebrow && <div className="eyebrow dialog-eyebrow">{eyebrow}</div>}
           <h1 id={headingId}>{title}</h1>
         </div>
-        <button type="button" className="icon-button dialog-close" aria-label="关闭" onClick={close} data-initial-focus><X size={19} /></button>
+        <button type="button" className="icon-button dialog-close" aria-label="关闭" onClick={close} data-initial-focus={initialFocus === 'close' ? '' : undefined}><X size={19} /></button>
       </header>
       {children(close)}
     </dialog>

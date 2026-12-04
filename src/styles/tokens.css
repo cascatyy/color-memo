@@ -1,0 +1,170 @@
+@property --inner-size {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --outer-size {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --mood-glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d42f22;
+}
+
+:root {
+  color-scheme: light;
+  --bg-canvas-light: #F3EFE6;
+  --bg-canvas-dark: #0F0E0D;
+  --bg-surface-light: #FFFDF9;
+  --bg-surface-dark: #181614;
+  --bg-elevated-light: #EAE3D5;
+  --bg-elevated-dark: #25221F;
+  --bg-glass-light: rgb(243 239 230 / 88%);
+  --bg-glass-dark: rgb(15 14 13 / 88%);
+  --bg-glass-scrolled-light: rgb(243 239 230 / 97%);
+  --bg-glass-scrolled-dark: rgb(15 14 13 / 97%);
+  --text-primary-light: #141311;
+  --text-primary-dark: #F3EFE6;
+  --text-secondary-light: #59544E;
+  --text-secondary-dark: #B2ABA0;
+  --border-ink-light: rgb(20 19 17 / 86%);
+  --border-ink-dark: rgb(243 239 230 / 42%);
+  --border-subtle-light: rgb(20 19 17 / 16%);
+  --border-subtle-dark: rgb(243 239 230 / 14%);
+  --accent-primary-light: #D42F22;
+  --accent-primary-dark: #FF5242;
+  --accent-ink-light: #A32218;
+  --accent-ink-dark: #FF7B6E;
+  --on-accent-light: #FFFDF9;
+  --on-accent-dark: #14100E;
+  --param-pos-text-light: #B45309;
+  --param-pos-text-dark: #FBBF24;
+  --param-neg-text-light: #0F5E8C;
+  --param-neg-text-dark: #67C4FF;
+  --scroll-thumb-light: #71685D;
+  --scroll-thumb-dark: #8C8175;
+  --danger-light: #A72D36;
+  --danger-dark: #F4A5A5;
+  --success-light: #1F6F54;
+  --success-dark: #5EEAD4;
+  --print-shadow-light: rgb(20 19 17 / 90%);
+  --print-shadow-dark: rgb(255 82 66 / 38%);
+
+  --bg-canvas: var(--bg-canvas-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-elevated: var(--bg-elevated-light);
+  --bg-glass: var(--bg-glass-light);
+  --bg-glass-scrolled: var(--bg-glass-scrolled-light);
+  --text-primary: var(--text-primary-light);
+  --text-secondary: var(--text-secondary-light);
+  --border-ink: var(--border-ink-light);
+  --border-subtle: var(--border-subtle-light);
+  --accent-primary: var(--accent-primary-light);
+  --accent-ink: var(--accent-ink-light);
+  --on-accent: var(--on-accent-light);
+  --param-pos-text: var(--param-pos-text-light);
+  --param-neg-text: var(--param-neg-text-light);
+  --scroll-thumb: var(--scroll-thumb-light);
+  --danger: var(--danger-light);
+  --success: var(--success-light);
+  --print-shadow: var(--print-shadow-light);
+
+  /* Raw Indie Zine Geometry & Ink Tokens */
+  --ink-line: 1.5px solid var(--border-ink);
+  --ink-thin: 1px solid var(--border-ink);
+  --shadow: 4px 4px 0 var(--print-shadow);
+  --shadow-bold: 6px 6px 0 var(--print-shadow);
+  --shadow-accent: 6px 6px 0 var(--accent-primary);
+
+  /* Unified Stacking Scale */
+  --z-backdrop: 0;
+  --z-main: 1;
+  --z-card-hover: 4;
+  --z-header: 30;
+  --z-dropdown: 35;
+  --z-toast: 45;
+
+  /* Five-Voice Editorial Typography */
+  --font-serif-zh: 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
+  --font-editorial-en: 'Fraunces', Georgia, serif;
+  --font-display: 'Syne', 'Noto Sans SC', sans-serif;
+  --font-brutal: 'Bricolage Grotesque', 'Syne', 'Noto Sans SC', sans-serif;
+  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --mood-glow: var(--accent-primary);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: var(--bg-canvas-dark);
+  --bg-surface: var(--bg-surface-dark);
+  --bg-elevated: var(--bg-elevated-dark);
+  --bg-glass: var(--bg-glass-dark);
+  --bg-glass-scrolled: var(--bg-glass-scrolled-dark);
+  --text-primary: var(--text-primary-dark);
+  --text-secondary: var(--text-secondary-dark);
+  --border-ink: var(--border-ink-dark);
+  --border-subtle: var(--border-subtle-dark);
+  --accent-primary: var(--accent-primary-dark);
+  --accent-ink: var(--accent-ink-dark);
+  --on-accent: var(--on-accent-dark);
+  --param-pos-text: var(--param-pos-text-dark);
+  --param-neg-text: var(--param-neg-text-dark);
+  --scroll-thumb: var(--scroll-thumb-dark);
+  --danger: var(--danger-dark);
+  --success: var(--success-dark);
+  --print-shadow: var(--print-shadow-dark);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg-canvas: var(--bg-canvas-dark);
+    --bg-surface: var(--bg-surface-dark);
+    --bg-elevated: var(--bg-elevated-dark);
+    --bg-glass: var(--bg-glass-dark);
+    --bg-glass-scrolled: var(--bg-glass-scrolled-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-secondary: var(--text-secondary-dark);
+    --border-ink: var(--border-ink-dark);
+    --border-subtle: var(--border-subtle-dark);
+    --accent-primary: var(--accent-primary-dark);
+    --accent-ink: var(--accent-ink-dark);
+    --on-accent: var(--on-accent-dark);
+    --param-pos-text: var(--param-pos-text-dark);
+    --param-neg-text: var(--param-neg-text-dark);
+    --scroll-thumb: var(--scroll-thumb-dark);
+    --danger: var(--danger-dark);
+    --success: var(--success-dark);
+    --print-shadow: var(--print-shadow-dark);
+  }
+}
+
+@supports (color: light-dark(white, black)) {
+  :root, :root[data-theme] {
+    --bg-canvas: light-dark(var(--bg-canvas-light), var(--bg-canvas-dark));
+    --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
+    --bg-elevated: light-dark(var(--bg-elevated-light), var(--bg-elevated-dark));
+    --bg-glass: light-dark(var(--bg-glass-light), var(--bg-glass-dark));
+    --bg-glass-scrolled: light-dark(var(--bg-glass-scrolled-light), var(--bg-glass-scrolled-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-secondary: light-dark(var(--text-secondary-light), var(--text-secondary-dark));
+    --border-ink: light-dark(var(--border-ink-light), var(--border-ink-dark));
+    --border-subtle: light-dark(var(--border-subtle-light), var(--border-subtle-dark));
+    --accent-primary: light-dark(var(--accent-primary-light), var(--accent-primary-dark));
+    --accent-ink: light-dark(var(--accent-ink-light), var(--accent-ink-dark));
+    --on-accent: light-dark(var(--on-accent-light), var(--on-accent-dark));
+    --param-pos-text: light-dark(var(--param-pos-text-light), var(--param-pos-text-dark));
+    --param-neg-text: light-dark(var(--param-neg-text-light), var(--param-neg-text-dark));
+    --scroll-thumb: light-dark(var(--scroll-thumb-light), var(--scroll-thumb-dark));
+    --danger: light-dark(var(--danger-light), var(--danger-dark));
+    --success: light-dark(var(--success-light), var(--success-dark));
+    --print-shadow: light-dark(var(--print-shadow-light), var(--print-shadow-dark));
+  }
+}

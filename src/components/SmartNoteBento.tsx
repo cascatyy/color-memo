@@ -1,7 +1,8 @@
 import { ArrowRight, ArrowUpRight, Check, FileText, ImagePlus, LoaderCircle, Scissors, X } from 'lucide-react';
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { parseSocialNote } from '../services/socialNoteParser';
-import { MAX_MEMO_IMAGES, type AISettings, type ExtractedMemo, type MemoDraft, type StoredImage } from '../types/memo';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { parseNoteLocally, parseSocialNote } from '../services/socialNoteParser';
+import { MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, type AISettings, type ExtractedMemo, type MemoDraft, type StoredImage } from '../types/memo';
+import { primeSfx } from '../utils/darkroomAudio';
 import { useMagnetic } from '../utils/magnetic';
 import { useSpotlight } from '../utils/pointerPosition';
 import { imageFilesFromClipboard, resolveImageUrl } from '../utils/webPlatform';
@@ -35,38 +36,50 @@ const stages = [
   '归档入库加盖编号',
 ];
 
-export function SmartNoteBento({ text, files, settings, onText: setText, onFiles: setFiles, onOpen, onAutoSave, onSample, draft, onResumeDraft, onDiscardDraft }: {
+export function useClipper({ text, files, settings, onText, onFiles: setFiles, onAutoSave }: {
   text: string;
   files: File[];
   settings: AISettings;
   onText: (text: string) => void;
   onFiles: Dispatch<SetStateAction<File[]>>;
-  onOpen: () => void;
   onAutoSave: (result: ExtractedMemo & { images: StoredImage[]; usedAI: boolean; aiWarning?: string }) => Promise<void>;
-  onSample: (text: string) => void;
-  draft?: MemoDraft;
-  onResumeDraft?: () => void;
-  onDiscardDraft?: () => void;
 }) {
   const [error, setError] = useState('');
-  const [dragging, setDragging] = useState(false);
-  const [stage, setStage] = useState<number>();
-  const fileInput = useRef<HTMLInputElement>(null);
-  const dragDepth = useRef(0);
-  const working = useRef(false);
-  const abortRef = useRef<AbortController | null>(null);
-  const spotlight = useSpotlight();
-  const submitMagnet = useMagnetic();
+  const [saved, setSaved] = useState(false);
+  const [stage, setStage] = useState<number | 'committing'>();
+  const archiveJob = useRef<{ controller: AbortController; committing: boolean } | null>(null);
+  const [debouncedText, setDebouncedText] = useState(text);
   const busy = stage !== undefined;
+  const committing = stage === 'committing';
+  const activeStep = committing ? stages.length - 1 : stage;
+  const hasText = Boolean(text.trim());
 
-  useEffect(() => () => abortRef.current?.abort(), []);
-  const draftParamCount = draft ? draft.groups.reduce((sum, group) => sum + group.params.filter(p => p.value.trim()).length, 0) : 0;
-  const draftHeadline = draft
-    ? (draft.title.trim() || draft.note.split(/\r?\n/).find(line => line.trim())?.slice(0, 32) || '未命名调色草稿')
-    : '';
+  useEffect(() => () => {
+    const job = archiveJob.current;
+    archiveJob.current = null;
+    if (job && !job.committing) job.controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!text.trim()) {
+      setDebouncedText('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedText(text), 120);
+    return () => clearTimeout(timer);
+  }, [text]);
+
+  const radar = useMemo(() => {
+    const trimmed = debouncedText.trim();
+    if (!trimmed) return undefined;
+    const detected = parseNoteLocally(trimmed);
+    const count = detected.groups.reduce((sum, group) => sum + group.params.length, 0);
+    return { detected, count };
+  }, [debouncedText]);
 
   function addFiles(incoming: File[]) {
-    if (working.current || !incoming.length) return;
+    if (archiveJob.current || !incoming.length) return;
+    setSaved(false);
     const images = incoming.filter(file => file.type.startsWith('image/'));
     if (images.length + files.length > MAX_MEMO_IMAGES) setError('最多可附上 9 张截图。');
     else setError(images.length ? '' : '请选择图片文件。');
@@ -74,10 +87,12 @@ export function SmartNoteBento({ text, files, settings, onText: setText, onFiles
   }
 
   async function autoArchive() {
-    if (working.current || (!text.trim() && !files.length)) return;
-    working.current = true;
+    if (archiveJob.current || (!hasText && !files.length)) return;
+    primeSfx();
     const controller = new AbortController();
-    abortRef.current = controller;
+    const job = { controller, committing: false };
+    archiveJob.current = job;
+    setSaved(false);
     setError('');
     setStage(0);
     try {
@@ -85,33 +100,119 @@ export function SmartNoteBento({ text, files, settings, onText: setText, onFiles
         text,
         files,
         settings,
-        next => { if (!controller.signal.aborted) setStage(next); },
+        next => { if (archiveJob.current === job) setStage(next); },
         controller.signal,
       );
-      if (controller.signal.aborted) return;
+      if (archiveJob.current !== job) return;
+      job.committing = true;
+      setStage('committing');
       await onAutoSave(result);
+      if (archiveJob.current === job) setSaved(true);
     } catch (failure) {
-      if (!controller.signal.aborted) {
+      if (archiveJob.current === job) {
         setError(failure instanceof Error ? failure.message : '自动识别或归档失败，请重试。');
       }
     } finally {
-      if (abortRef.current === controller) {
-        abortRef.current = null;
+      if (archiveJob.current === job) {
+        archiveJob.current = null;
         setStage(undefined);
-        working.current = false;
       }
     }
   }
 
   function cancelAuto() {
-    abortRef.current?.abort();
-    abortRef.current = null;
+    const job = archiveJob.current;
+    if (!job || job.committing) return;
+    archiveJob.current = null;
+    job.controller.abort();
     setStage(undefined);
-    working.current = false;
     setError('已取消自动识别，原内容已保留。');
   }
 
-  return <section className="clipper-column print-enter" aria-labelledby="smart-title" onPaste={event => {
+  return {
+    text, files, busy, committing, activeStep, error, saved, radar, hasText, addFiles, autoArchive, cancelAuto,
+    status: committing ? '正在写入归档…' : stage === undefined ? undefined : stages[stage],
+    setText(value: string) { setError(''); setSaved(false); onText(value); },
+    removeFile(index: number) { setFiles(previous => previous.filter((_, item) => item !== index)); },
+  };
+}
+
+type Clipper = ReturnType<typeof useClipper>;
+
+function draftTitle(draft: MemoDraft) {
+  return draft.title.trim() || draft.note.split(/\r?\n/).find(line => line.trim())?.slice(0, 32) || '未命名调色草稿';
+}
+
+function Radar({ clipper }: { clipper: Clipper }) {
+  const { radar, busy, hasText } = clipper;
+  return <div className="clipper-radar" role="status">
+    <span>RADAR // 实时侦测</span>
+    <span className="clipper-radar-badges">
+      {!hasText && <span className="clipper-radar-tag">{clipper.files.length ? `${clipper.files.length} 张截图` : '待输入'}</span>}
+      {hasText && !busy && radar && <>
+        <span className="clipper-radar-tag">{radar.count} 项参数</span>
+        {radar.detected.sourceUrl && <span className="clipper-radar-tag">已捕获链接</span>}
+        {radar.detected.sourceApp !== 'other' && <span className="clipper-radar-tag">{SOURCE_APP_META[radar.detected.sourceApp].label}</span>}
+        <span className="clipper-radar-tag">{STYLE_CATEGORY_META[radar.detected.category].label}</span>
+      </>}
+    </span>
+  </div>;
+}
+
+export function QuickClipBar({ clipper, draft, onResumeDraft, onOpen }: {
+  clipper: Clipper;
+  draft?: MemoDraft;
+  onResumeDraft: () => void;
+  onOpen: () => void;
+}) {
+  return <section id="clipper" className="quick-clip-bar" aria-labelledby="quick-clip-title">
+    <form onSubmit={event => { event.preventDefault(); void clipper.autoArchive(); }}>
+      <label id="quick-clip-title" className="quick-clip-brand" htmlFor="quick-clip-note">
+        <Scissors size={21} aria-hidden="true" /><span><small className="mono">QUICK CLIP</small><strong>剪报暗匣</strong></span>
+      </label>
+      <textarea id="quick-clip-note" rows={1} value={clipper.text} maxLength={20000} disabled={clipper.busy}
+        placeholder="粘贴小红书 / 抖音链接或配方正文（Enter 归档，Shift+Enter 换行）" onChange={event => clipper.setText(event.target.value)}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || (event.shiftKey && !event.ctrlKey && !event.metaKey)) return;
+          event.preventDefault();
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (!clipper.busy && (clipper.hasText || clipper.files.length)) event.currentTarget.form?.requestSubmit();
+        }} />
+      <div className="quick-clip-actions">
+        <button type="submit" className="button button-primary" disabled={clipper.busy || (!clipper.hasText && !clipper.files.length)}>
+          {clipper.busy && <LoaderCircle size={14} className="spin" />}一键 AI 归档
+        </button>
+        <button type="button" className="button button-quiet ink-invert" onClick={onOpen}>打开完整剪报暗匣 <Scissors size={14} /></button>
+      </div>
+      <div className="quick-clip-feedback">
+        <Radar clipper={clipper} />
+        <span className={clipper.error ? 'parse-error' : 'quick-clip-status'} role="status">{clipper.error || clipper.status || (clipper.saved ? '已归档' : '')}</span>
+        {clipper.busy && !clipper.committing && <button type="button" className="button button-quiet" onClick={clipper.cancelAuto}>取消识别</button>}
+      </div>
+    </form>
+    {draft && <button className="quick-draft-strip" type="button" onClick={onResumeDraft} disabled={clipper.busy}>
+      <span className="dogear-corner" aria-hidden="true" /><FileText size={15} /><span>{draftTitle(draft)}</span><b>续写草稿 <ArrowRight size={13} /></b>
+    </button>}
+  </section>;
+}
+
+export function SmartNoteBento({ clipper, onOpen, onSample, draft, onResumeDraft, onDiscardDraft }: {
+  clipper: Clipper;
+  onOpen: () => void;
+  onSample: (text: string) => void;
+  draft?: MemoDraft;
+  onResumeDraft: () => void;
+  onDiscardDraft: () => void;
+}) {
+  const { text, files, busy, committing, activeStep, hasText, error, addFiles, autoArchive, cancelAuto } = clipper;
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const dragDepth = useRef(0);
+  const spotlight = useSpotlight();
+  const submitMagnet = useMagnetic();
+  const draftParamCount = draft?.groups.reduce((sum, group) => sum + group.params.filter(p => p.value.trim()).length, 0) ?? 0;
+
+  return <section className="clipper-column" aria-labelledby="smart-title" onPaste={event => {
     const images = imageFilesFromClipboard(event.clipboardData);
     if (!images.length) return;
     event.stopPropagation();
@@ -130,11 +231,12 @@ export function SmartNoteBento({ text, files, settings, onText: setText, onFiles
   }} onDrop={event => {
     if (!event.dataTransfer.files.length) return;
     event.preventDefault();
+    event.stopPropagation();
     dragDepth.current = 0;
     setDragging(false);
     addFiles([...event.dataTransfer.files]);
   }}>
-    {draft && onResumeDraft && (
+    {draft && (
       <aside className="draft-dogear-card" aria-label="未保存的配方草稿">
         <span className="dogear-corner" aria-hidden="true" />
         <div className="draft-card-body">
@@ -145,13 +247,13 @@ export function SmartNoteBento({ text, files, settings, onText: setText, onFiles
           )}
           <div className="draft-meta">
             <span className="draft-kicker mono">DRAFT // 未完草稿续页</span>
-            <strong>{draftHeadline}</strong>
+            <strong>{draftTitle(draft)}</strong>
             <small>{draft.images.length} 张截图 · {draftParamCount} 项参数{draft.note.trim() ? ' · 含原文' : ''}</small>
           </div>
         </div>
         <div className="draft-actions">
-          <button type="button" className="button button-primary draft-resume-btn" onClick={onResumeDraft}>继续上次录入 <ArrowRight size={14} /></button>
-          {onDiscardDraft && <button type="button" className="button button-quiet draft-discard-btn" onClick={onDiscardDraft} aria-label="丢弃未完草稿">丢弃</button>}
+          <button type="button" disabled={busy} className="button button-primary draft-resume-btn" onClick={onResumeDraft}>继续上次录入 <ArrowRight size={14} /></button>
+          <button type="button" disabled={busy} className="button button-quiet draft-discard-btn" onClick={onDiscardDraft} aria-label="丢弃未完草稿">丢弃</button>
         </div>
       </aside>
     )}
@@ -171,7 +273,7 @@ export function SmartNoteBento({ text, files, settings, onText: setText, onFiles
         <div className={'note-input' + (dragging ? ' is-dragging' : '')}>
           <label className="note-label mono" htmlFor="clipper-note">小红书 / 抖音分享链接或文案</label>
           <textarea id="clipper-note" maxLength={20000} value={text} disabled={busy}
-            onChange={event => { setText(event.target.value); setError(''); }}
+            onChange={event => clipper.setText(event.target.value)}
             placeholder={'直接粘贴小红书分享口令/链接（支持 xhslink.cn）\nAI 将自动抓图识别参数、拟定标题并自动归类'} />
           <div className="note-attachments">
             <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={event => {
@@ -183,33 +285,35 @@ export function SmartNoteBento({ text, files, settings, onText: setText, onFiles
             {files.map((file, index) =>
               <button key={index} type="button" className="attachment-chip" title={file.name} disabled={busy}
                 aria-label={'移除截图 ' + (index + 1) + ' ' + file.name}
-                onClick={() => setFiles(previous => previous.filter((_, item) => item !== index))}><span>{file.name}</span><X size={12} /></button>)}
+                onClick={() => clipper.removeFile(index)}><span>{file.name}</span><X size={12} /></button>)}
           </div>
         </div>
+        <Radar clipper={clipper} />
         <div className="sample-notes" role="group" aria-label="试试示例笔记">
           <p className="eyebrow">示例笔记</p>
           {samples.map(sample => <button type="button" className="sample-chip" key={sample.label} disabled={busy}
             onClick={() => onSample(sample.text)}><span>{sample.label}</span><ArrowUpRight size={14} /></button>)}
         </div>
         <div className="smart-submit">
-          <button type="submit" className="button button-primary clipper-submit magnetic-button" {...submitMagnet} disabled={busy || (!text.trim() && !files.length)}>
+          <button type="submit" className="button button-primary clipper-submit magnetic-button" {...submitMagnet} disabled={busy || (!hasText && !files.length)}>
             {busy ? <LoaderCircle className="spin" size={17} /> : <Scissors size={17} />}
-            {busy ? (stages[stage] ?? '正在自动识别…') : '一键 AI 识别并自动归档'}
+            {clipper.status ?? '一键 AI 识别并自动归档'}
             {!busy && <ArrowRight size={18} />}
           </button>
-          <div className="clipper-sub-actions">
+          {!committing && <div className="clipper-sub-actions">
             {busy ? (
               <button type="button" className="button button-quiet clipper-secondary-btn" onClick={cancelAuto}>取消识别</button>
             ) : (
-              <button type="button" className="button button-quiet clipper-secondary-btn" disabled={!text.trim() && !files.length} onClick={onOpen}>打开工作台手动精修</button>
+              <button type="button" className="button button-quiet clipper-secondary-btn" disabled={!hasText && !files.length} onClick={onOpen}>打开工作台手动精修</button>
             )}
-          </div>
-          {busy && <ol className="parse-stages" aria-label="自动解析进度">
-            {stages.map((label, index) => <li key={label} aria-current={stage === index ? 'step' : undefined}
-              data-done={stage > index ? '' : undefined}><i>{stage > index && <Check size={10} />}</i><span>{label}</span></li>)}
+          </div>}
+          {activeStep !== undefined && <ol className="parse-stages" aria-label="自动解析进度">
+            {stages.map((label, index) => <li key={label} aria-current={activeStep === index ? 'step' : undefined}
+              data-done={activeStep > index ? '' : undefined}><i>{activeStep > index && <Check size={10} />}</i><span>{label}</span></li>)}
           </ol>}
         </div>
         <p className="parse-error" role="status">{error}</p>
+        {clipper.saved && <p className="quick-clip-status" role="status">已归档，可在配方库查看。</p>}
       </form>
     </div>
   </section>;

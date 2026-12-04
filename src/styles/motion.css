@@ -1,0 +1,262 @@
+/* === View Transitions & Kinetic Indie-Zine Choreography === */
+:root:not([data-theme-switching]) { view-transition-name: none; }
+:root[data-theme-switching] .memo-card,
+:root[data-density-switching] .memo-card {
+  view-transition-name: none !important;
+}
+:root[data-density-switching] :is(.memo-grid, .light-table-desk) { view-transition-name: memo-gallery; }
+::view-transition { pointer-events: none; }
+
+.backup-options[popover] {
+  opacity: 0;
+  transition-property: opacity, scale, translate, display, overlay;
+  transition-duration: 260ms;
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+.backup-options[popover]:popover-open {
+  opacity: 1;
+  @starting-style { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(root) { animation-duration: 300ms; animation-timing-function: var(--ease-out); }
+  ::view-transition-group(memo-gallery) { animation-duration: 300ms; animation-timing-function: var(--ease-out); }
+  ::view-transition-group(.memo-item) { animation-duration: 420ms; animation-timing-function: var(--ease-out); }
+  ::view-transition-new(.memo-item):only-child { animation: print-in 400ms var(--ease-out) both; }
+  :root[data-theme-switching]::view-transition-new(root) { animation: darkroom-iris 430ms cubic-bezier(.2, .65, .25, 1) both; }
+
+  /* Dialog Entry / Exit */
+  dialog, dialog::backdrop { transition-property: opacity, transform, display, overlay; }
+  dialog { transform: translateY(14px) scale(0.985); }
+  :is(dialog[open]):where(:not([data-closing])) {
+    transform: none;
+    @starting-style { transform: translateY(14px) scale(0.985); }
+  }
+  dialog.clipper-drawer { transform: translateX(104%); }
+  :is(dialog.clipper-drawer[open]):where(:not([data-closing])) {
+    transform: none;
+    @starting-style { transform: translateX(104%); }
+  }
+  .main-shell { transition: --mood-glow 450ms var(--ease-out); }
+  .safelight-drop { animation: safelight-in 170ms ease-out both; }
+
+  /* The underline moves independently of the selected label. */
+  .sliding-indicator {
+    transition: translate 360ms var(--ease-out), width 360ms var(--ease-out);
+    transition-timing-function: linear(0, 0.44 19%, 0.84 36%, 1.05 58%, 1.02 78%, 1);
+  }
+
+  .backup-options[popover] { scale: 0.94; translate: 0 -6px; }
+  .backup-options[popover]:popover-open {
+    scale: 1;
+    translate: 0 0;
+    transition-duration: 280ms;
+    transition-timing-function: linear(0, 0.52 21%, 0.93 42%, 1.045 62%, 1.01 83%, 1);
+    @starting-style { scale: 0.94; translate: 0 -6px; }
+  }
+
+  .print-enter {
+    animation: print-in 480ms var(--ease-out) calc(var(--stagger, 0) * 38ms) backwards;
+  }
+  .memo-grid[data-entering] > .memo-card { animation-delay: calc(var(--stagger, 0) * 38ms); }
+  .memo-grid[data-entering] > .memo-card > .card-print {
+    animation: print-in 480ms var(--ease-out) backwards;
+    animation-delay: inherit;
+  }
+  @supports (animation-delay: calc(min(sibling-index(), 9) * 0.038s)) {
+    .memo-grid[data-entering] > .memo-card { animation-delay: calc(min(sibling-index(), 9) * 0.038s); }
+  }
+
+  /* Hero & Clipper Ticket Animations */
+  .archive-hero .hero-line { animation: headline-press 680ms cubic-bezier(.15, .78, .2, 1) both; }
+  .archive-hero .hero-line-sub { animation-delay: 105ms; }
+  .recipe-ticket .sort-stamp { animation: set-type 720ms cubic-bezier(.19, .85, .22, 1.12) 200ms backwards; }
+  .clipper-annotation .annotation-arrow { animation: margin-arrow 2.8s ease-in-out 2; }
+  .clipper-radar { animation: radar-stamp-in 260ms var(--ease-out) both; }
+
+  /* Hero Viewfinder & Film Sprocket Advance */
+  .stage-scene { transition: opacity 340ms var(--ease-out); }
+  .stage-scene[data-leaving] { animation: film-advance-out 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .stage-scene[data-entered] { animation: film-advance-in 540ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .film-exposure { animation: expose-film 720ms cubic-bezier(.16, .73, .24, 1) both; }
+  .film-sprocket-overlay { animation: sprocket-rail-sweep 620ms var(--ease-out) both; }
+  .film-sprocket-overlay .sprocket-holes { animation: sprocket-travel 580ms cubic-bezier(0.18, 0.88, 0.3, 1) both; }
+  .loupe-rim::after { animation: lens-seat 380ms var(--ease-out) both; }
+  .loupe-photo { animation: loupe-focus 260ms var(--ease-out) both; }
+
+  /* Magnetic & Stamp Feedback */
+  .magnetic-button {
+    transition: translate 300ms var(--ease-out), scale 170ms var(--ease-out);
+    transition-timing-function: linear(0, 0.45 17%, 0.87 34%, 1.065 55%, 1.015 78%, 1);
+  }
+  .magnetic-button:active:not(:disabled) { scale: 0.965; }
+  :is(.button, .icon-button, .filter-pill, .filter-chip, .filter-trigger, .follow-row) {
+    transition: scale 130ms var(--ease-out), box-shadow 150ms var(--ease-out);
+  }
+  :is(.button, .icon-button, .filter-pill, .filter-chip, .filter-trigger, .follow-row):active:not(:disabled) { scale: 0.97; }
+  .button.magnetic-button {
+    transition: scale 130ms var(--ease-out), box-shadow 150ms var(--ease-out), translate 300ms var(--ease-out);
+    transition-timing-function: var(--ease-out), var(--ease-out), linear(0, 0.45 17%, 0.87 34%, 1.065 55%, 1.015 78%, 1);
+  }
+  .memo-card::before { transition: opacity 220ms var(--ease-out); }
+  .favorite-button[aria-pressed='true'] svg { animation: favorite-pop 480ms var(--ease-out) both; }
+
+  /*Receipts, Stamps & Follow-Along Dials */
+  .saved-receipt {
+    animation: receipt-bounce 440ms var(--ease-out) both;
+    animation-timing-function: linear(0, 0.58 18%, 1.04 44%, 0.985 68%, 1);
+  }
+  .saved-receipt > svg { animation: stamp-in 500ms cubic-bezier(.16, .9, .24, 1.3) both; }
+  .archive-stamp {
+    animation: archive-stamp-drop 500ms var(--ease-out) 80ms both;
+    animation-timing-function: linear(0, 0.72 22%, 1.12 45%, 0.96 68%, 1.01 84%, 1);
+  }
+  .memo-card[data-highlighted] .print-number,
+  .memo-card[data-highlighted] .print-frame-code {
+    animation: frame-locate-pulse 660ms var(--ease-out) 2;
+  }
+  .parse-stages li[aria-current] i, .parse-stages li[data-done] i { animation: step-in 340ms var(--ease-out); }
+  .ring-fill { transition: stroke-dashoffset 440ms var(--ease-out); }
+  dialog[open] .micro-bar i { animation: dial-in 580ms var(--ease-out) 80ms both; }
+  .row-check path { animation: check-in 300ms var(--ease-out) both; }
+  .follow-row { transition: scale 130ms var(--ease-out), box-shadow 150ms var(--ease-out), background-color 200ms var(--ease-out); }
+  .follow-row[data-just-checked] { animation: row-ink-punch 280ms var(--ease-out); }
+  .proof-stamp[data-fresh] {
+    animation: proof-stamp-drop 500ms var(--ease-out) both;
+    animation-timing-function: linear(0, 0.74 20%, 1.14 44%, 0.95 66%, 1.015 84%, 1);
+  }
+  .draft-dogear-card {
+    animation: print-in 360ms var(--ease-out) both;
+    transition: translate 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+  }
+  .candidate-box { animation: print-in 240ms var(--ease-out) both; }
+  .fan-prints i { transition: transform 400ms cubic-bezier(.18, .9, .2, 1.12); }
+  .sample-fan:is(:hover, :focus-visible) .fan-prints i {
+    transform: translateX(calc(var(--x) * 1.32)) translateY(-4px) rotate(calc(var(--r) * 1.3));
+  }
+
+  /* Bottom Zine Toast Spring Pop */
+  .toast {
+    transition: scale 320ms var(--ease-out), opacity 230ms var(--ease-out), translate 320ms var(--ease-out);
+    transform-origin: center bottom;
+  }
+  .toast:not([data-visible]) { scale: 0.78 0.88; translate: 0 14px; }
+  .toast[data-closing] { scale: 0.82 0.9; translate: 0 12px; }
+
+  .spin { animation: spin 0.9s linear infinite; }
+
+  /* Fine Pointer Interactive Physics */
+  @media (any-hover: hover) and (any-pointer: fine) {
+    .magnetic-button:hover:not(:disabled) { translate: var(--mag-x, 0px) var(--mag-y, 0px); }
+    .magnetic-button:hover { transition-duration: 135ms, 175ms; }
+    .button.magnetic-button:hover { transition-duration: 130ms, 150ms, 135ms; }
+    .annotation-arrow { transition: translate 240ms var(--ease-out); }
+    .clipper-column:hover .annotation-arrow { translate: 4px 2px; }
+    .sample-chip { transition: translate 200ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out); }
+    .sample-chip:hover:not(:disabled) { translate: 4px 0; }
+    .draft-dogear-card:hover { --dogear: 25px; translate: -2px -2px; box-shadow: 5px 5px 0 var(--accent-primary); }
+
+    .memo-card .card-print {
+      transform: perspective(950px) rotateX(var(--card-rx, 0deg)) rotateY(var(--card-ry, 0deg));
+      transition: transform 420ms var(--ease-out);
+      transition-timing-function: linear(0, 0.46 17%, 0.87 34%, 1.06 55%, 1.015 79%, 1);
+    }
+    .memo-card[data-tilting] .card-print {
+      transition-duration: 130ms;
+      transition-timing-function: var(--ease-out);
+    }
+    .memo-card:hover, .memo-card[data-tilting] { z-index: var(--z-card-hover); }
+
+    .card-media::after {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      background: radial-gradient(ellipse at var(--glare-x, 50%) var(--glare-y, 50%), rgb(255 251 237 / 30%), transparent 65%);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 260ms var(--ease-out);
+    }
+    .memo-card[data-tilting] .card-media::after { opacity: 1; }
+    .card-media img { transition: scale 400ms var(--ease-out); }
+    .memo-card:hover .card-media img { scale: 1.04; }
+
+    /* Optical Rangefinder Corner Snap */
+    .focus-corners {
+      transition: opacity 200ms var(--ease-out), scale 260ms var(--ease-out);
+      transition-timing-function: linear(0, 0.62 24%, 1.08 52%, 1);
+    }
+    .memo-card:hover .focus-corners {
+      opacity: 1;
+      scale: 1;
+    }
+
+    /* Interactive Swatch Fan & Stamp */
+    .card-swatches > :is(button, span) {
+      transition: flex-grow 290ms var(--ease-out);
+      transition-timing-function: linear(0, 0.52 21%, 0.93 42%, 1.06 60%, 1.015 83%, 1);
+    }
+    .card-swatches > :is(button, span):hover { flex-grow: 2.4; }
+    .card-swatches > :is(button, span)::before { transition: translate 220ms var(--ease-out); }
+    .card-swatches > :is(button, span):hover::before { translate: 0 -2px; }
+    .card-swatches > :is(button, span)::after { transition: opacity 150ms var(--ease-out), translate 180ms var(--ease-out); }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .card-peek {
+      translate: 0 0.5rem;
+      transition: opacity 220ms var(--ease-out), translate 260ms var(--ease-out);
+    }
+    .memo-card:hover .card-peek, .memo-card:focus-within .card-peek {
+      translate: 0 0;
+    }
+  }
+
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    .memo-grid:not([data-entering]) .memo-card:not(:focus-within) .card-print {
+      animation: print-reveal auto linear backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog, dialog::backdrop { transition-duration: 0.1s; }
+  .backup-options[popover] {
+    transition-property: opacity, display, overlay;
+    transition-duration: 0.1s;
+  }
+  .library-selects-drawer { transition: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes safelight-in { from { opacity: 0; } }
+@keyframes print-in { from { opacity: 0; translate: 0 0.8rem; } }
+@keyframes print-reveal { from { opacity: 0.42; translate: 0 0.65rem; } to { opacity: 1; translate: 0 0; } }
+@keyframes favorite-pop { 0%, 100% { scale: 1; } 32% { scale: 1.3; } 62% { scale: 0.92; } }
+@keyframes step-in { from { scale: 0.68; opacity: 0.5; } }
+@keyframes dial-in { from { scale: 0 1; } }
+@keyframes check-in { from { stroke-dashoffset: 1; } }
+@keyframes darkroom-iris { from { clip-path: circle(0 at 88% 2%); } to { clip-path: circle(150% at 88% 2%); } }
+@keyframes lens-seat { from { transform: rotate(-32deg) scale(1.16); opacity: 0; } }
+@keyframes loupe-focus { from { opacity: 0.72; } to { opacity: 1; } }
+@keyframes expose-film { 0% { transform: translateX(-110%) skewX(-8deg); opacity: 0; } 24% { opacity: 0.95; } 76% { opacity: 0.62; } 100% { transform: translateX(110%) skewX(-8deg); opacity: 0; } }
+@keyframes headline-press { from { clip-path: inset(0 100% -20% 0); transform: translateX(-16px) rotate(-1.4deg); } to { clip-path: inset(-5% -2% -20% -2%); transform: none; } }
+@keyframes set-type { 0% { opacity: 0; scale: 1.9; translate: 18px -16px; } 60% { opacity: 1; scale: 0.9; } 100% { scale: 1; translate: 0 0; } }
+@keyframes margin-arrow { 50% { translate: 5px 3px; } }
+@keyframes radar-stamp-in { from { opacity: 0; translate: -6px 0; } to { opacity: 1; translate: 0 0; } }
+@keyframes stamp-in { from { opacity: 0; transform: rotate(-22deg) scale(1.65); } }
+@keyframes receipt-bounce { 0% { opacity: 0; translate: 0 10px; scale: 0.985; } 100% { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes archive-stamp-drop { 0% { opacity: 0; scale: 1.85; rotate: -19deg; translate: 10px -12px; } 65% { opacity: 1; scale: 0.94; rotate: -3deg; } 100% { opacity: 1; scale: 1; rotate: -5deg; translate: 0 0; } }
+@keyframes frame-locate-pulse { 0%, 100% { scale: 1; } 38% { scale: 1.14; } }
+@keyframes film-advance-out { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: calc(var(--advance-dir, 1) * -14%) 0; } }
+@keyframes film-advance-in { from { opacity: 0.35; translate: calc(var(--advance-dir, 1) * 14%) 0; } to { opacity: 1; translate: 0 0; } }
+@keyframes sprocket-rail-sweep { 0% { opacity: 0; } 16%, 74% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes sprocket-travel { from { translate: calc(var(--advance-dir, 1) * 28px) 0; } to { translate: calc(var(--advance-dir, 1) * -18px) 0; } }
+@keyframes proof-stamp-drop { 0% { opacity: 0; scale: 1.9; rotate: -18deg; translate: 8px -10px; } 62% { opacity: 1; scale: 0.93; rotate: -2deg; } 100% { opacity: 1; scale: 1; rotate: -4deg; translate: 0 0; } }
+@keyframes row-ink-punch { 0%, 100% { translate: 0 0; } 35% { translate: 4px 0; } }

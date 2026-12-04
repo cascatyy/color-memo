@@ -8,6 +8,7 @@ import { createPaletteCover, parseNoteLocally, readLinkedNote } from '../service
 import { MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, inferStyleCategory, isSourceApp, isStyleCategory, type AISettings, type ColorMemo, type ColorParamGroup, type ExtractedMemo, type MemoDraft, type SourceApp, type StoredImage, type StyleCategory } from '../types/memo';
 import { compressImageFile, resolveImageUrl } from '../utils/webPlatform';
 import { DialogShell } from './DialogShell';
+import { primeSfx } from '../utils/darkroomAudio';
 import { ImageLightbox } from './ImageLightbox';
 import { ParamBadge } from './ParamBadge';
 
@@ -362,6 +363,7 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
       return;
     }
 
+    primeSfx();
     setWorking('save');
     const now = new Date().toISOString();
     try {
@@ -510,7 +512,10 @@ export function ImportEditDialog({ initialText = '', isSampleInit = false, draft
                 <div className="tag-editor">
                   {tags.map(tag => <button className="tag-remove" type="button" key={tag} aria-label={`移除标签 ${tag}`} onClick={() => setTags(previous => previous.filter(item => item !== tag))}>{tag}<X size={12} /></button>)}
                   <input id={`${formId}-tags`} placeholder="输入标签后回车" value={tagText} onChange={event => setTagText(event.target.value)} onKeyDown={event => {
-                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); addTag(); }
+                    if (event.key !== 'Enter') return;
+                    event.preventDefault();
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                    addTag();
                   }} />
                   {tagText.trim() && <button type="button" className="icon-button" aria-label="添加标签" onClick={addTag}><Plus size={16} /></button>}
                 </div>

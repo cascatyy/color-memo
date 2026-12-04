@@ -98,6 +98,7 @@ export interface ColorMemo {
   sourceApp: SourceApp;
   category: StyleCategory;
   sourceUrl?: string;
+  rollId?: string;
   tags: string[];
   coverImageId: string;
   images: StoredImage[];
@@ -105,6 +106,23 @@ export interface ColorMemo {
   note: string;
   favorite: boolean;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface FilmRoll {
+  id: string;
+  name: string;
+  stockCode?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GradingProof {
+  memoId: string;
+  original: StoredImage;
+  graded: StoredImage;
+  intensity: number;
+  split: number;
   updatedAt: string;
 }
 
