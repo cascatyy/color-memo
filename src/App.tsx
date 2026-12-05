@@ -1,4 +1,4 @@
-import { Aperture, ArrowUpRight, Check, CircleAlert, Columns2, Download, Film, ImagePlus, LayoutGrid, List, Moon, Plus, Scissors, SearchX, SlidersHorizontal, Sun, TableCellsSplit, Volume2, VolumeX, X } from 'lucide-react';
+import { Aperture, Check, CircleAlert, Columns2, Download, Film, ImagePlus, LayoutGrid, List, Moon, Plus, Scissors, SearchX, SlidersHorizontal, Sun, TableCellsSplit, Volume2, VolumeX, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ApiSettingsDialog } from './components/ApiSettingsDialog';
 import { CommandPaletteDialog, commandShortcut, type PaletteAction } from './components/CommandPaletteDialog';
@@ -8,12 +8,13 @@ import { FilmTelemetryRibbon } from './components/FilmTelemetryRibbon';
 import { FilterBar, type CategoryFilter, type GalleryFilter, type SortOrder } from './components/FilterBar';
 import { FollowAlongDialog, type FollowTab } from './components/FollowAlongDialog';
 import { HeaderBar, type Theme } from './components/HeaderBar';
-import { HeroSplitStage } from './components/HeroSplitStage';
+import { HeroSplitStage, type HeroSceneMeta } from './components/HeroSplitStage';
 import { ImportEditDialog } from './components/ImportEditDialog';
-import { QuickClipBar, SmartNoteBento, useClipper } from './components/SmartNoteBento';
+import { SmartNoteBento, useClipper } from './components/SmartNoteBento';
 import { LightTableDesk } from './components/LightTableDesk';
 import { isSfxEnabled, playDetentTick, playShutterClack, setSfxEnabled } from './utils/darkroomAudio';
 import { useSpotlight } from './utils/pointerPosition';
+import { useLiquidType } from './utils/liquidType';
 import { InteractiveBackdrop } from './components/InteractiveBackdrop';
 import { MemoCard } from './components/MemoCard';
 import { RecipeCompareDialog, RecipePreview } from './components/RecipeCompareDialog';
@@ -21,8 +22,8 @@ import { SlidingTabs } from './components/SlidingTabs';
 import { isVisionReady, loadAISettings, saveAISettings } from './services/aiVision';
 import { assignMemoRoll, clearActiveDraft, clearAllMemos, deleteMemo, deleteProof, deleteRoll, exportBackupJson, getActiveDraft, getGallerySnapshot,
   importBackupJson, restoreSeedMemos, saveMemo, saveProof, saveRoll, toggleFavorite } from './services/db';
-import { MAX_MEMO_IMAGES, SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo, type ExtractedMemo, type FilmRoll, type GradingProof, type MemoDraft, type StoredImage, type StyleCategory } from './types/memo';
-import { assetUrl, closeTopLayer, downloadBlob, formatMemo, imageFilesFromClipboard, runWithViewTransition } from './utils/webPlatform';
+import { SOURCE_APP_META, STYLE_CATEGORY_META, type ColorMemo, type ExtractedMemo, type FilmRoll, type GradingProof, type MemoDraft, type StoredImage, type StyleCategory } from './types/memo';
+import { closeTopLayer, downloadBlob, formatMemo, imageFilesFromClipboard, runWithViewTransition, sampleThumbUrl } from './utils/webPlatform';
 import { readFollowProgress } from './utils/followProgress';
 
 const THEME_KEY = 'colormemo-theme';
@@ -115,6 +116,7 @@ export default function App() {
   const [density, setDensity] = useState<(typeof densityOptions)[number]['id']>('comfortable');
   const [sfx, setSfx] = useState(isSfxEnabled);
   const [sceneColor, setSceneColor] = useState<string>();
+  const [activeScene, setActiveScene] = useState<{ rebate: string; label: string }>({ rebate: 'PORTRA 400 · 25A', label: '琥珀咖啡' });
   const [hoverColor, setHoverColor] = useState<{ id: string; hex: string }>();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -142,10 +144,9 @@ export default function App() {
   const favoriteQueue = useRef(new Set<string>());
   const [clipText, setClipText] = useState('');
   const [clipFiles, setClipFiles] = useState<File[]>([]);
-  const [clipperOpen, setClipperOpen] = useState(false);
-  const afterClipperClose = useRef<Workbench>(undefined);
   const [fileDrag, setFileDrag] = useState(false);
   const spotlight = useSpotlight();
+  const liquidWordmark = useLiquidType<HTMLSpanElement>();
   const [demoOpen, setDemoOpen] = useState(false);
   const [favorites, setFavorites] = useState(false);
   const [savedDraft, setSavedDraft] = useState<MemoDraft>();
@@ -156,7 +157,7 @@ export default function App() {
   const revealedRestore = useRef(0);
   const lastSaved = receipt ? memos.find(memo => memo.id === receipt.id) : undefined;
   const clipper = useClipper({ text: clipText, files: clipFiles, settings, onText: setClipText, onFiles: setClipFiles, onAutoSave: saveAutoClipped });
-  const modalOpen = Boolean(commandOpen || compareOpen || clipperOpen || demoOpen || detail || settingsOpen || clearOpen || workbench || rollEditor);
+  const modalOpen = Boolean(commandOpen || compareOpen || demoOpen || detail || settingsOpen || clearOpen || workbench || rollEditor);
 
   const restoreToastFocus = useCallback(() => {
     if (!toastRef.current?.contains(document.activeElement)) return;
@@ -239,12 +240,9 @@ export default function App() {
   }, [search, query]);
 
   useEffect(() => {
-    const canImportScreenshots = () => !document.querySelector('dialog[open]:not(.edit-dialog):not(.clipper-drawer), dialog[data-closing]');
+    const canImportScreenshots = () => !document.querySelector('dialog[open]:not(.edit-dialog), dialog[data-closing]');
+    const isOverClipper = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('#clipper'));
     const importScreenshots = (files: File[]) => {
-      if (clipperOpen) {
-        if (!clipper.busy) setClipFiles(previous => [...previous, ...files].slice(0, MAX_MEMO_IMAGES));
-        return;
-      }
       setWorkbench(previous => previous
         ? { ...previous, pastedFiles: [...previous.pastedFiles, ...files] }
         : { fromClip: true, initialText: clipText, pastedFiles: [...clipFiles, ...files] });
@@ -273,11 +271,16 @@ export default function App() {
     };
     const dragover = (event: DragEvent) => {
       if (event.defaultPrevented || !overFiles(event) || !event.dataTransfer) return;
+      if (isOverClipper(event.target)) { clearDrag(); return; }
       event.preventDefault();
-      event.dataTransfer.dropEffect = canImportScreenshots() && (!clipperOpen || !clipper.busy) ? 'copy' : 'none';
+      event.dataTransfer.dropEffect = canImportScreenshots() ? 'copy' : 'none';
       showDrop();
     };
-    const dragenter = (event: DragEvent) => { if (overFiles(event)) showDrop(); };
+    const dragenter = (event: DragEvent) => {
+      if (!overFiles(event)) return;
+      if (isOverClipper(event.target)) { clearDrag(); return; }
+      showDrop();
+    };
     const dragleave = (event: DragEvent) => {
       if (!event.relatedTarget && (event.target === document.documentElement || event.target === document.body ||
         event.clientX <= 0 || event.clientY <= 0 || event.clientX >= innerWidth || event.clientY >= innerHeight)) clearDrag();
@@ -317,14 +320,22 @@ export default function App() {
       window.removeEventListener('keydown', keydown);
       clearTimeout(dragTimer);
     };
-  }, [clipFiles, clipText, clipperOpen, clipper.busy]);
+  }, [clipFiles, clipText]);
 
   const consumePastedFiles = useCallback((count: number) => {
     setWorkbench(previous => previous && { ...previous, pastedFiles: previous.pastedFiles.slice(count) });
   }, []);
 
-  function toggleTheme() {
+  function toggleTheme(origin?: { x: number; y: number }) {
     const next = theme === 'dark' ? 'light' : 'dark';
+    const root = document.documentElement;
+    if (origin) {
+      root.style.setProperty('--iris-x', `${origin.x}px`);
+      root.style.setProperty('--iris-y', `${origin.y}px`);
+    } else {
+      root.style.removeProperty('--iris-x');
+      root.style.removeProperty('--iris-y');
+    }
     playDetentTick(next === 'dark' ? 0.82 : 1.14);
     runWithViewTransition(() => {
       applyTheme(next);
@@ -333,6 +344,12 @@ export default function App() {
       catch { notify('浏览器无法保存主题偏好。', true); }
     }, null, true);
   }
+
+  const handleSceneChange = useCallback((scene: HeroSceneMeta, userInitiated: boolean) => {
+    setSceneColor(scene.color);
+    setActiveScene({ rebate: scene.rebate, label: scene.label });
+    if (userInitiated) liquidWordmark.pulse(13);
+  }, [liquidWordmark.pulse]);
 
   function toggleSfx() {
     const next = !sfx;
@@ -418,7 +435,7 @@ export default function App() {
     notify(
       aiWarning
         ? `已归入「${STYLE_CATEGORY_META[saved.category].label}」（${aiWarning}）`
-        : `${usedAI ? '千问 3.8 已识别并' : '已'}归入「${STYLE_CATEGORY_META[saved.category].label}」· 提取 ${paramCount} 项参数`,
+        : `${usedAI ? '已识别并' : '已'}归入「${STYLE_CATEGORY_META[saved.category].label}」，提取 ${paramCount} 项参数`,
     );
     requestAnimationFrame(() => {
       if (!document.querySelector('dialog[open]')) document.querySelector('.saved-receipt')?.scrollIntoView({
@@ -430,7 +447,11 @@ export default function App() {
   const openNew = openClip;
   const categoryCount = new Set(memos.map(m => m.category)).size;
   const favoriteCount = memos.filter(m => m.favorite).length;
-  const stats = [['配方', memos.length], ['风格', categoryCount], ['收藏', favoriteCount]] as const;
+  const stats = [
+    ['recipes', '配方', memos.length],
+    ['styles', '风格', categoryCount],
+    ['favorites', '收藏', favoriteCount],
+  ] as const;
 
   const { visible, styleCounts, styleTotal } = useMemo(() => {
     const terms = searchTerms(query);
@@ -579,13 +600,18 @@ export default function App() {
   const selectedRoll = rolls.find(roll => roll.id === selectedRollId);
   const selectRoll = (id?: string) => runWithViewTransition(() => setSelectedRollId(id));
   const createRoll = () => setRollEditor({});
+  const jumpToClipper = () => {
+    const behavior = matchMedia('(prefers-reduced-motion: no-preference)').matches ? 'smooth' : 'instant';
+    document.getElementById('clipper')?.scrollIntoView({ block: 'start', behavior });
+    document.getElementById('clipper-note')?.focus({ preventScroll: true });
+  };
   const sandboxMemo = visible[0] ?? archiveOrder[0];
   const commandHint = commandShortcut();
   const commandActions: PaletteAction[] = commandOpen ? [
     { id: 'new', label: '新建配方', icon: Plus, shortcut: 'N', keywords: 'new', run: openNew },
     { id: 'new-roll', label: '新建胶卷', icon: Film, shortcut: 'R', keywords: 'new roll film', run: createRoll },
     ...(sandboxMemo ? [{ id: 'sandbox', label: '打开实时试色', icon: Aperture, keywords: 'grading sandbox 试色', run: () => openFollow(sandboxMemo, !visible.length, 'sandbox') }] : []),
-    { id: 'clipper', label: '打开剪报暗匣', icon: Scissors, shortcut: 'C', keywords: 'clipper', run: () => setClipperOpen(true) },
+    { id: 'clipper', label: '定位笔记拆解器', icon: Scissors, shortcut: 'C', keywords: 'clipper 剪报暗匣 识图 导入', run: jumpToClipper },
     { id: 'theme', label: theme === 'dark' ? '切换到纸本模式' : '切换到暗房模式', icon: theme === 'dark' ? Sun : Moon, shortcut: 'T', keywords: 'theme 暗房 纸本', run: toggleTheme },
     { id: 'sfx', label: sfx ? '关闭机械音效' : '开启机械音效', icon: sfx ? VolumeX : Volume2, shortcut: 'M', keywords: 'sound sfx mute', run: toggleSfx },
     { id: 'editorial', label: '切换画报特辑', icon: LayoutGrid, shortcut: '1', run: () => { switchDensity('comfortable'); scrollToLibrary(); } },
@@ -600,7 +626,7 @@ export default function App() {
 
   return <>
     <InteractiveBackdrop />
-    <HeaderBar theme={theme} sfx={sfx} onSfx={toggleSfx} clipFiles={clipFiles.length} hasDraft={Boolean(savedDraft)} onClipper={() => setClipperOpen(true)}
+    <HeaderBar theme={theme} sfx={sfx} onSfx={toggleSfx} clipFiles={clipFiles.length} hasDraft={Boolean(savedDraft)} onClipper={jumpToClipper}
       counts={{total: memos.length, categories: categoryCount, favorites: favoriteCount}} visionConfigured={isVisionReady(settings)} onDemo={() => setDemoOpen(true)} onLibrary={() => { searchRef.current?.focus({preventScroll:true}); document.getElementById('library')?.scrollIntoView({ block: 'start' }); }} onTheme={toggleTheme} onNew={openNew} onSettings={() => setSettingsOpen(true)} busy={busy}
       onCommand={() => setCommandOpen(true)} commandHint={commandHint}
       onExport={exportBackup} onImport={() => importRef.current?.click()} onClear={() => setClearOpen(true)}
@@ -620,35 +646,65 @@ export default function App() {
     <main className="shell main-shell" data-compare-dock={compareMemos.length && !modalOpen ? '' : undefined} style={mood ? { '--mood-glow': mood } as CSSProperties : undefined}>
       <div className="hero-grid" {...spotlight}>
         <div className="spotlight-blueprint" aria-hidden="true" />
-        <section className="archive-hero" aria-labelledby="archive-title">
-          <div className="cover-spine mono"><span className="registration-target" aria-hidden="true">⊕</span><span>影像暗房调色志 · ISSUE № 01 · ARCHIVE EDITION</span></div>
-          <div className="cover-content">
-            <div className="cover-masthead halftone-corner">
-              <div className="hero-copy">
-                <h1 id="archive-title" className="hero-headline mixed-type">
-                  <span className="hero-line cover-wordmark" lang="en">COLOR<span>MEMO</span><i aria-hidden="true" /></span>
-                  <span className="hero-line hero-line-sub"><strong>光影配方</strong> <span>暗房画报</span> <em className="en-italic" lang="en">A private darkroom.</em></span>
-                </h1>
-              </div>
-              <dl className="archive-stats" aria-label="图库统计">
-                {stats.map(([label, value]) => <div className="stat" key={label}><dt>{label}</dt><dd><AnimatedCount value={value} /></dd></div>)}
-              </dl>
+        <div className="hero-left-column">
+          <section className="archive-hero print-enter" aria-labelledby="archive-title">
+            <div className="cover-spine">
+              <span className="registration-target" aria-hidden="true">⊕</span>
+              <span className="spine-lockup">
+                <span className="spine-cn">影像暗房调色志</span>
+                <span className="spine-meta">
+                  <span className="spine-issue mono">NO. <b>01</b></span>
+                </span>
+              </span>
             </div>
-            <HeroSplitStage onSceneColor={setSceneColor} />
-          </div>
-        </section>
+            <div className="cover-content">
+              <div className="cover-masthead halftone-corner">
+                <div className="hero-copy">
+                  <h1 id="archive-title" className="hero-headline mixed-type">
+                    <span ref={liquidWordmark.ref} className="hero-line cover-wordmark" lang="en">
+                      <span className="wordmark-glyphs">
+                        <span className="wordmark-color">COLOR</span>
+                        <span className="wordmark-memo">MEMO</span>
+                        <i aria-hidden="true" />
+                      </span>
+                    </span>
+                    <span className="hero-line hero-line-sub">
+                      <strong>光影配方</strong> <span>暗房画报</span> <em className="en-italic" lang="en">A private darkroom.</em>
+                    </span>
+                  </h1>
+                </div>
+                <dl className="archive-stats" aria-label="图库统计">
+                  {stats.map(([metric, label, value]) => (
+                    <div className="stat" key={metric} data-metric={metric}>
+                      <dt>{label}</dt>
+                      <dd><AnimatedCount value={value} /></dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+              <HeroSplitStage onSceneChange={handleSceneChange} />
+            </div>
+          </section>
+        </div>
+        <SmartNoteBento
+          clipper={clipper}
+          visionReady={isVisionReady(settings)}
+          draft={savedDraft}
+          onOpen={openClip}
+          onResumeDraft={resume}
+          onDiscardDraft={() => {
+            void clearActiveDraft().then(() => {
+              setSavedDraft(undefined);
+              notify('已清除未完草稿');
+            }).catch(() => notify('无法清除草稿，请重试。', true));
+          }}
+        />
       </div>
 
-      <QuickClipBar clipper={clipper} draft={savedDraft} onResumeDraft={resume} onOpen={() => setClipperOpen(true)} />
       <FilmTelemetryRibbon
-        total={memos.length}
-        categories={categoryCount}
-        favorites={favoriteCount}
-        onJumpClipper={() => {
-          const behavior = matchMedia('(prefers-reduced-motion: no-preference)').matches ? 'smooth' : 'instant';
-          document.getElementById('clipper')?.scrollIntoView({ block: 'start', behavior });
-          document.getElementById('quick-clip-note')?.focus({ preventScroll: true });
-        }}
+        activeRebate={activeScene.rebate}
+        activeLabel={activeScene.label}
+        onJumpClipper={jumpToClipper}
         onJumpLibrary={() => {
           const behavior = matchMedia('(prefers-reduced-motion: no-preference)').matches ? 'smooth' : 'instant';
           searchRef.current?.focus({ preventScroll: true });
@@ -659,15 +715,16 @@ export default function App() {
 
       <section id="library" className="contact-sheet" aria-labelledby="contact-title">
         <header className="library-masthead">
-          <div className="sheet-title-lockup mixed-type"><h2 id="contact-title">我的配方<span> / 精选印相集</span></h2>
+          <div className="sheet-title-lockup mixed-type">
+            <h2 id="contact-title">我的配方<span> / 精选印相集</span></h2>
             <p lang="en">Curated Contact Prints</p>
           </div>
           <button type="button" className="sample-fan" onClick={() => setDemoOpen(true)}>
-            <span className="fan-prints" aria-hidden="true">{['tokyo-neon', 'golden-cafe', 'kamakura-daylight'].map(name => <i key={name}><img alt="" src={assetUrl(`samples/${name}.jpg`)} /></i>)}</span>
-            <span>调色效果演示 <ArrowUpRight size={15} /></span>
+            <span className="fan-prints" aria-hidden="true">{['tokyo-neon', 'golden-cafe', 'kamakura-daylight'].map(name => <i key={name}><img alt="" src={sampleThumbUrl(name)} width={240} height={161} loading="lazy" decoding="async" /></i>)}</span>
+            <span>调色效果演示</span>
           </button>
         </header>
-        {!loadFailed && loaded && <FilmRollShelf rolls={rolls} memos={memos} selectedRollId={selectedRollId}
+        {!loadFailed && <FilmRollShelf rolls={rolls} memos={memos} selectedRollId={selectedRollId}
           onSelect={selectRoll} onNew={createRoll} onEdit={roll => setRollEditor({ roll })} />}
         <FilterBar value={filter} category={category} favorites={favorites} onFavorites={() => runWithViewTransition(() => setFavorites(current => !current))}
           rollName={selectedRoll?.name} onClearRoll={() => selectRoll()}
@@ -696,7 +753,7 @@ export default function App() {
           <button type="button" onClick={() => setWorkbench({memo: lastSaved, pastedFiles: []})}>编辑</button>
           <button type="button" aria-label="收起保存反馈" onClick={() => setReceipt(undefined)}><X size={15} /></button></div>}
         <div className="sheet-heading">
-          <h2 className="result-count" aria-live="polite"><Film size={16} />{isFiltered ? '搜索与筛选结果' : '最近配方'} <b>{formatCount(visible.length)}</b></h2>
+          <p className="result-count" role="status" aria-live="polite"><Film size={16} aria-hidden="true" />{isFiltered ? '搜索与筛选结果' : '最近配方'} <b>{formatCount(visible.length)}</b></p>
           <SlidingTabs label="视图密度" value={density} options={densityOptions} onChange={switchDensity} />
         </div>
         {!loaded || loadFailed || !visible.length ? <div className="gallery-empty">
@@ -711,7 +768,10 @@ export default function App() {
           progress={followProgress} compareIds={compareIds} onCompare={toggleCompare}
           onOpen={openFollow} onCopy={memo => void copyRecipe(memo)} onFavorite={id => void favorite(id)} onMood={setRecipeMood}
           onSwatchCopy={hex => notify('已复制色值 ' + hex)} onSwatchCopyError={notifyClipboardError} />
-          : <div className="memo-grid" data-density={density} data-featured={visible.length >= 3 ? '' : undefined} data-entering={enteringGallery ? '' : undefined}>
+          : <div className="memo-grid" data-density={density}
+            data-cols={visible.length === 2 || visible.length === 4 ? '2' : undefined}
+            data-featured={visible.length >= 5 && (visible.length + 1) % 3 === 0 ? '' : undefined}
+            data-entering={enteringGallery ? '' : undefined}>
           {visible.map((memo, index) => <MemoCard key={memo.id} memo={memo} index={index} highlightSeq={cardHighlight?.id === memo.id ? cardHighlight.seq : undefined} onOpen={() => openFollow(memo)} onCopy={() => void copyRecipe(memo)}
             rolls={rolls} onAssign={assignRoll} proofed={proofs.has(memo.id)}
             progress={followProgress.get(memo.id)!} compareSlot={compareSlot(compareIds, memo.id)} onCompare={() => toggleCompare(memo.id)}
@@ -724,31 +784,11 @@ export default function App() {
       </section>
 
       <footer className="site-footer">
-        <span><Aperture size={14} /> ColorMemo</span>
-        <button type="button" onClick={openNew}>粘贴截图即可开始 <ArrowUpRight size={13} /></button>
+        <span><Aperture size={14} /> ColorMemo 影像调色志</span>
+        <button type="button" onClick={openNew}>粘贴截图即可开始</button>
       </footer>
     </main>
 
-    {clipperOpen && <DialogShell title="剪报暗匣" eyebrow="RECIPE CLIPPER" className="clipper-drawer" onClose={() => {
-      setClipperOpen(false);
-      if (afterClipperClose.current) {
-        setWorkbench(afterClipperClose.current);
-        afterClipperClose.current = undefined;
-      }
-    }}>
-      {close => {
-        function openWorkbench(next: Workbench) { afterClipperClose.current = next; close(); }
-        return <div className="dialog-scroll clipper-drawer-content">
-          <SmartNoteBento clipper={clipper} draft={savedDraft}
-            onOpen={() => openWorkbench({ fromClip: true, initialText: clipText, pastedFiles: [...clipFiles] })}
-            onSample={text => openWorkbench({ initialText: text, isSampleInit: true, pastedFiles: [] })}
-            onResumeDraft={() => { if (savedDraft) openWorkbench({ draft: savedDraft, pastedFiles: [] }); }}
-            onDiscardDraft={() => { void clearActiveDraft().then(() => {
-              setSavedDraft(undefined); notify('已清除未完草稿');
-            }).catch(() => notify('无法清除草稿，请重试。', true)); }} />
-        </div>;
-      }}
-    </DialogShell>}
     {demoOpen && <DialogShell title="调色效果演示" className="demo-dialog" onClose={() => setDemoOpen(false)}>
       {() => <div className="dialog-scroll"><HeroSplitStage /><p className="demo-tip">拖动分界线比较色调，打开底片放大镜可以查看照片细节。</p></div>}
     </DialogShell>}

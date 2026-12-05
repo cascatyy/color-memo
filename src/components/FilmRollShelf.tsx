@@ -1,16 +1,17 @@
-import { Film, Plus, Settings2, Trash2 } from 'lucide-react';
+import { ArrowDown, Film, Plus, Settings2, Trash2 } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import type { ColorMemo, FilmRoll } from '../types/memo';
 import { playDetentTick } from '../utils/darkroomAudio';
 import { DialogShell } from './DialogShell';
 
-export function FilmRollShelf({ rolls, memos, selectedRollId, onSelect, onNew, onEdit }: {
+export function FilmRollShelf({ rolls, memos, selectedRollId, onSelect, onNew, onEdit, onJumpLibrary }: {
   rolls: readonly FilmRoll[];
   memos: readonly ColorMemo[];
   selectedRollId?: string;
   onSelect: (id?: string) => void;
   onNew: () => void;
   onEdit: (roll: FilmRoll) => void;
+  onJumpLibrary?: () => void;
 }) {
   const counts = new Map<string, number>();
   for (const { rollId } of memos) if (rollId) counts.set(rollId, (counts.get(rollId) ?? 0) + 1);
@@ -21,6 +22,9 @@ export function FilmRollShelf({ rolls, memos, selectedRollId, onSelect, onNew, o
     <div className="film-shelf-head">
       <h3><Film size={17} aria-hidden="true" />胶卷架 <span className="mono">35MM</span></h3>
       <div className="film-shelf-tools">
+        {selected && onJumpLibrary && <button type="button" className="button button-quiet" onClick={onJumpLibrary}>
+          查看配方 <ArrowDown size={14} aria-hidden="true" />
+        </button>}
         {selected && <button type="button" className="button button-quiet" aria-label={'管理胶卷「' + selected.name + '」'} onClick={() => onEdit(selected)}>
           <Settings2 size={15} aria-hidden="true" />管理
         </button>}

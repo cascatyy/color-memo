@@ -32,10 +32,10 @@
   --text-primary-dark: #F3EFE6;
   --text-secondary-light: #59544E;
   --text-secondary-dark: #B2ABA0;
-  --border-ink-light: rgb(20 19 17 / 86%);
-  --border-ink-dark: rgb(243 239 230 / 42%);
-  --border-subtle-light: rgb(20 19 17 / 16%);
-  --border-subtle-dark: rgb(243 239 230 / 14%);
+  --border-ink-light: rgb(20 19 17 / 84%);
+  --border-ink-dark: rgb(243 239 230 / 30%);
+  --border-subtle-light: rgb(20 19 17 / 15%);
+  --border-subtle-dark: rgb(243 239 230 / 13%);
   --accent-primary-light: #D42F22;
   --accent-primary-dark: #FF5242;
   --accent-ink-light: #A32218;
@@ -52,8 +52,8 @@
   --danger-dark: #F4A5A5;
   --success-light: #1F6F54;
   --success-dark: #5EEAD4;
-  --print-shadow-light: rgb(20 19 17 / 90%);
-  --print-shadow-dark: rgb(255 82 66 / 38%);
+  --print-shadow-light: rgb(20 19 17 / 88%);
+  --print-shadow-dark: rgb(0 0 0 / 78%);
 
   --bg-canvas: var(--bg-canvas-light);
   --bg-surface: var(--bg-surface-light);
@@ -89,13 +89,14 @@
   --z-dropdown: 35;
   --z-toast: 45;
 
-  /* Five-Voice Editorial Typography */
-  --font-serif-zh: 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
-  --font-editorial-en: 'Fraunces', Georgia, serif;
-  --font-display: 'Syne', 'Noto Sans SC', sans-serif;
+  /* Editorial Darkroom Typography (Calibrated Mixed-Script Stack, Zero SimSun) */
+  --font-serif-zh: 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', 'Noto Serif CJK SC', 'STZhongsong', 'STSong', Georgia, serif;
+  --font-editorial-en: 'Fraunces', 'Instrument Serif', Georgia, serif;
+  --font-display: 'Bricolage Grotesque', 'Syne', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   --font-brutal: 'Bricolage Grotesque', 'Syne', 'Noto Sans SC', sans-serif;
-  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-poster-num: 'Bricolage Grotesque', 'Bahnschrift Condensed', 'DIN Condensed', 'Syne', sans-serif;
+  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Mono', 'Cascadia Mono', ui-monospace, 'PingFang SC', 'Microsoft YaHei UI', monospace;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --mood-glow: var(--accent-primary);
 }

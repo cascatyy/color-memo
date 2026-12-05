@@ -24,7 +24,7 @@
   ::view-transition-group(memo-gallery) { animation-duration: 300ms; animation-timing-function: var(--ease-out); }
   ::view-transition-group(.memo-item) { animation-duration: 420ms; animation-timing-function: var(--ease-out); }
   ::view-transition-new(.memo-item):only-child { animation: print-in 400ms var(--ease-out) both; }
-  :root[data-theme-switching]::view-transition-new(root) { animation: darkroom-iris 430ms cubic-bezier(.2, .65, .25, 1) both; }
+  :root[data-theme-switching]::view-transition-new(root) { animation: darkroom-iris 500ms cubic-bezier(.18, .72, .2, 1) both; }
 
   /* Dialog Entry / Exit */
   dialog, dialog::backdrop { transition-property: opacity, transform, display, overlay; }
@@ -32,11 +32,6 @@
   :is(dialog[open]):where(:not([data-closing])) {
     transform: none;
     @starting-style { transform: translateY(14px) scale(0.985); }
-  }
-  dialog.clipper-drawer { transform: translateX(104%); }
-  :is(dialog.clipper-drawer[open]):where(:not([data-closing])) {
-    transform: none;
-    @starting-style { transform: translateX(104%); }
   }
   .main-shell { transition: --mood-glow 450ms var(--ease-out); }
   .safelight-drop { animation: safelight-in 170ms ease-out both; }
@@ -56,24 +51,10 @@
     @starting-style { scale: 0.94; translate: 0 -6px; }
   }
 
-  .print-enter {
-    animation: print-in 480ms var(--ease-out) calc(var(--stagger, 0) * 38ms) backwards;
-  }
-  .memo-grid[data-entering] > .memo-card { animation-delay: calc(var(--stagger, 0) * 38ms); }
-  .memo-grid[data-entering] > .memo-card > .card-print {
-    animation: print-in 480ms var(--ease-out) backwards;
-    animation-delay: inherit;
-  }
-  @supports (animation-delay: calc(min(sibling-index(), 9) * 0.038s)) {
-    .memo-grid[data-entering] > .memo-card { animation-delay: calc(min(sibling-index(), 9) * 0.038s); }
-  }
-
-  /* Hero & Clipper Ticket Animations */
-  .archive-hero .hero-line { animation: headline-press 680ms cubic-bezier(.15, .78, .2, 1) both; }
-  .archive-hero .hero-line-sub { animation-delay: 105ms; }
-  .recipe-ticket .sort-stamp { animation: set-type 720ms cubic-bezier(.19, .85, .22, 1.12) 200ms backwards; }
-  .clipper-annotation .annotation-arrow { animation: margin-arrow 2.8s ease-in-out 2; }
-  .clipper-radar { animation: radar-stamp-in 260ms var(--ease-out) both; }
+  /* Single Orchestrated Hero Press-In */
+  .archive-hero .hero-line { animation: headline-press 620ms cubic-bezier(.15, .78, .2, 1) both; }
+  .archive-hero .hero-line-sub { animation-delay: 95ms; }
+  .clipper-radar { animation: radar-stamp-in 240ms var(--ease-out) both; }
 
   /* Hero Viewfinder & Film Sprocket Advance */
   .stage-scene { transition: opacity 340ms var(--ease-out); }
@@ -112,7 +93,7 @@
     animation: archive-stamp-drop 500ms var(--ease-out) 80ms both;
     animation-timing-function: linear(0, 0.72 22%, 1.12 45%, 0.96 68%, 1.01 84%, 1);
   }
-  .memo-card[data-highlighted] .print-number,
+  .memo-card[data-highlighted] .print-frame-anchor,
   .memo-card[data-highlighted] .print-frame-code {
     animation: frame-locate-pulse 660ms var(--ease-out) 2;
   }
@@ -146,41 +127,42 @@
 
   .spin { animation: spin 0.9s linear infinite; }
 
-  /* Fine Pointer Interactive Physics */
+  /* Continuous GPU Filmstrip Reel Drift (Zero JS idle rAF; pauses on hover/pause) */
+  .telemetry-reel {
+    animation: telemetry-drift 28s linear infinite;
+  }
+  .film-telemetry-ribbon:hover .telemetry-reel,
+  .film-telemetry-ribbon:focus-within .telemetry-reel,
+  .film-telemetry-ribbon[data-paused] .telemetry-reel {
+    animation-play-state: paused;
+  }
+
+  /* Darkroom Silver-Gelatin Developing Tray Reveal */
+  .memo-card[data-developing] .card-media img {
+    animation: darkroom-develop 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Optical Specular Sheen Sweep on Primary Leica Vermilion CTAs */
+  .button-primary:hover:not(:disabled)::after {
+    animation: optical-sheen 620ms var(--ease-out) both;
+  }
+
+  /* Fine Pointer Interactive Physics (Bold Darkroom Optical & Silver-Gelatin Tactility) */
   @media (any-hover: hover) and (any-pointer: fine) {
     .magnetic-button:hover:not(:disabled) { translate: var(--mag-x, 0px) var(--mag-y, 0px); }
     .magnetic-button:hover { transition-duration: 135ms, 175ms; }
     .button.magnetic-button:hover { transition-duration: 130ms, 150ms, 135ms; }
-    .annotation-arrow { transition: translate 240ms var(--ease-out); }
-    .clipper-column:hover .annotation-arrow { translate: 4px 2px; }
-    .sample-chip { transition: translate 200ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out); }
-    .sample-chip:hover:not(:disabled) { translate: 4px 0; }
-    .draft-dogear-card:hover { --dogear: 25px; translate: -2px -2px; box-shadow: 5px 5px 0 var(--accent-primary); }
+    .draft-dogear-card:hover { --dogear: 26px; translate: -2px -2px; box-shadow: 5px 5px 0 var(--accent-primary); }
 
-    .memo-card .card-print {
-      transform: perspective(950px) rotateX(var(--card-rx, 0deg)) rotateY(var(--card-ry, 0deg));
-      transition: transform 420ms var(--ease-out);
-      transition-timing-function: linear(0, 0.46 17%, 0.87 34%, 1.06 55%, 1.015 79%, 1);
+    .memo-card {
+      transition: transform 420ms linear(0, 0.52 21%, 0.94 44%, 1.04 65%, 1);
+      transform-style: preserve-3d;
     }
-    .memo-card[data-tilting] .card-print {
-      transition-duration: 130ms;
-      transition-timing-function: var(--ease-out);
+    .memo-card:hover { z-index: var(--z-card-hover); }
+    .memo-card[data-tilting] {
+      transition: transform 90ms ease-out;
+      transform: perspective(920px) rotateX(var(--card-rx, 0deg)) rotateY(var(--card-ry, 0deg)) translateY(-4px);
     }
-    .memo-card:hover, .memo-card[data-tilting] { z-index: var(--z-card-hover); }
-
-    .card-media::after {
-      content: "";
-      position: absolute;
-      z-index: 1;
-      inset: 0;
-      background: radial-gradient(ellipse at var(--glare-x, 50%) var(--glare-y, 50%), rgb(255 251 237 / 30%), transparent 65%);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 260ms var(--ease-out);
-    }
-    .memo-card[data-tilting] .card-media::after { opacity: 1; }
-    .card-media img { transition: scale 400ms var(--ease-out); }
-    .memo-card:hover .card-media img { scale: 1.04; }
 
     /* Optical Rangefinder Corner Snap */
     .focus-corners {
@@ -202,24 +184,6 @@
     .card-swatches > :is(button, span):hover::before { translate: 0 -2px; }
     .card-swatches > :is(button, span)::after { transition: opacity 150ms var(--ease-out), translate 180ms var(--ease-out); }
   }
-
-  @media (hover: hover) and (pointer: fine) {
-    .card-peek {
-      translate: 0 0.5rem;
-      transition: opacity 220ms var(--ease-out), translate 260ms var(--ease-out);
-    }
-    .memo-card:hover .card-peek, .memo-card:focus-within .card-peek {
-      translate: 0 0;
-    }
-  }
-
-  @supports ((animation-timeline: view()) and (animation-range: entry)) {
-    .memo-grid:not([data-entering]) .memo-card:not(:focus-within) .card-print {
-      animation: print-reveal auto linear backwards;
-      animation-timeline: view();
-      animation-range: entry 0% entry 55%;
-    }
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -237,18 +201,32 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes safelight-in { from { opacity: 0; } }
 @keyframes print-in { from { opacity: 0; translate: 0 0.8rem; } }
-@keyframes print-reveal { from { opacity: 0.42; translate: 0 0.65rem; } to { opacity: 1; translate: 0 0; } }
 @keyframes favorite-pop { 0%, 100% { scale: 1; } 32% { scale: 1.3; } 62% { scale: 0.92; } }
 @keyframes step-in { from { scale: 0.68; opacity: 0.5; } }
 @keyframes dial-in { from { scale: 0 1; } }
 @keyframes check-in { from { stroke-dashoffset: 1; } }
-@keyframes darkroom-iris { from { clip-path: circle(0 at 88% 2%); } to { clip-path: circle(150% at 88% 2%); } }
+@keyframes darkroom-iris {
+  from { clip-path: circle(0 at var(--iris-x, 88%) var(--iris-y, 2%)); }
+  to { clip-path: circle(150vmax at var(--iris-x, 88%) var(--iris-y, 2%)); }
+}
+@keyframes darkroom-develop {
+  0% { filter: grayscale(1) contrast(0.58) brightness(1.24) saturate(0.2); transform: scale(1.055); }
+  45% { filter: grayscale(0.42) contrast(0.88) brightness(1.06) saturate(0.75); transform: scale(1.02); }
+  100% { filter: none; transform: none; }
+}
+@keyframes optical-sheen {
+  0% { opacity: 0; transform: translateX(0); }
+  22% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(360%); }
+}
+@keyframes telemetry-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(calc(-1 * var(--ribbon-period, 760px)), 0, 0); }
+}
 @keyframes lens-seat { from { transform: rotate(-32deg) scale(1.16); opacity: 0; } }
 @keyframes loupe-focus { from { opacity: 0.72; } to { opacity: 1; } }
 @keyframes expose-film { 0% { transform: translateX(-110%) skewX(-8deg); opacity: 0; } 24% { opacity: 0.95; } 76% { opacity: 0.62; } 100% { transform: translateX(110%) skewX(-8deg); opacity: 0; } }
-@keyframes headline-press { from { clip-path: inset(0 100% -20% 0); transform: translateX(-16px) rotate(-1.4deg); } to { clip-path: inset(-5% -2% -20% -2%); transform: none; } }
-@keyframes set-type { 0% { opacity: 0; scale: 1.9; translate: 18px -16px; } 60% { opacity: 1; scale: 0.9; } 100% { scale: 1; translate: 0 0; } }
-@keyframes margin-arrow { 50% { translate: 5px 3px; } }
+@keyframes headline-press { from { clip-path: inset(-30% 100% -20% 0); transform: translateX(-16px) rotate(-1.4deg); } to { clip-path: inset(-30% -5% -20% -5%); transform: none; } }
 @keyframes radar-stamp-in { from { opacity: 0; translate: -6px 0; } to { opacity: 1; translate: 0 0; } }
 @keyframes stamp-in { from { opacity: 0; transform: rotate(-22deg) scale(1.65); } }
 @keyframes receipt-bounce { 0% { opacity: 0; translate: 0 10px; scale: 0.985; } 100% { opacity: 1; translate: 0 0; scale: 1; } }

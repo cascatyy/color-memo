@@ -9,8 +9,24 @@ export function assetUrl(path: string): string {
   return `${BASE_PREFIX}${path.replace(/^\/+/, '')}`;
 }
 
+const SAMPLE_JPG_PATTERN = /^\/samples\/([\w-]+)\.jpe?g$/i;
+
+function useCompactSample(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth <= 650 && (window.devicePixelRatio || 1) <= 1.5;
+}
+
+export function samplePhotoUrl(name: string): string {
+  return assetUrl(`samples/${name}${useCompactSample() ? '-640' : ''}.webp`);
+}
+
 export function resolveImageUrl(dataUrl: string): string {
+  const sampleMatch = SAMPLE_JPG_PATTERN.exec(dataUrl);
+  if (sampleMatch) return samplePhotoUrl(sampleMatch[1]);
   return dataUrl.startsWith('/samples/') ? assetUrl(dataUrl) : dataUrl;
+}
+
+export function sampleThumbUrl(name: string): string {
+  return assetUrl(`samples/${name}-240.webp`);
 }
 
 export function memoViewTransitionName(id: string): string {
@@ -184,10 +200,19 @@ export function formatMemo(memo: ColorMemo, { paramsOnly = false } = {}): string
   ].filter(Boolean).join('\n\n');
 }
 
+function isCrossOriginUrl(url: string): boolean {
+  if (/^(?:data|blob):/i.test(url)) return false;
+  try {
+    return new URL(url, window.location.href).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 export function loadImage(url: string, crossOrigin?: 'anonymous'): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
-    if (crossOrigin) image.crossOrigin = crossOrigin;
+    if (crossOrigin && isCrossOriginUrl(url)) image.crossOrigin = crossOrigin;
     image.onload = () => resolve(image);
     image.onerror = () => reject(new Error('无法读取图片，请检查图片格式或重新选择。'));
     image.src = url;

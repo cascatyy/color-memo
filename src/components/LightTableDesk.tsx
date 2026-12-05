@@ -1,4 +1,4 @@
-import { Aperture, ArrowUpRight, Clipboard, Grip, Star } from 'lucide-react';
+import { Aperture, Clipboard, Grip, Star } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { useCoverPalette } from '../services/coverPalette';
 import { STYLE_CATEGORY_META, type ColorMemo, type GradingProof } from '../types/memo';
@@ -51,7 +51,7 @@ function DeskCover({ memo, onSwatchCopy, onSwatchCopyError }: Pick<DeskProps, 'o
   const palette = useCoverPalette(cover?.id, src, category.swatches);
   return <>
     {src && src !== broken
-      ? <img className="desk-photo" src={src} alt="" draggable={false} decoding="async" onError={() => setBroken(src)} />
+      ? <img className="desk-photo" src={src} alt="" width={cover?.width ?? 1120} height={cover?.height ?? 751} loading="lazy" draggable={false} decoding="async" onError={() => setBroken(src)} />
       : <div className="desk-photo card-placeholder"><Aperture size={28} /><span>暂无封面</span></div>}
     <RecipeSwatches label={category.label} swatches={palette} onCopy={onSwatchCopy} onError={onSwatchCopyError} />
   </>;
@@ -104,12 +104,12 @@ export function LightTableDesk({ memos, pending, highlightedId, progress, compar
 
   return <section className="light-table-desk" aria-label="灯箱桌台">
     <header className="desk-controls mono">
-      <p><span aria-hidden="true" className="desk-lamp" />LIGHT TABLE <span>// 5000K BACKLIT</span></p>
+      <p><span aria-hidden="true" className="desk-lamp" />5000K 灯箱桌台</p>
       <div role="group" aria-label="印相排列">
         <button type="button" onClick={() => arrange(true)} aria-pressed={scatter}>随意散落</button>
         <button type="button" onClick={() => arrange(false)} aria-pressed={!scatter}>整齐排阵</button>
       </div>
-      <b>{String(memos.length).padStart(2, '0')} PRINTS</b>
+      <b>{String(memos.length).padStart(2, '0')} 张印相</b>
     </header>
     <div className="desk-glass" ref={board} data-scattered={scatter ? '' : undefined}>
       {memos.map((memo, index) => {
@@ -149,7 +149,7 @@ export function LightTableDesk({ memos, pending, highlightedId, progress, compar
           onPointerUp={event => release(event, true)}
           onPointerCancel={event => release(event, false)}
           onLostPointerCapture={event => release(event, false)}>
-          <div className="desk-print-head"><span className="print-number">{number}</span><span className="print-frame-code mono">{memo.frameCode || `FRM ${number}A`}</span><Grip size={15} aria-hidden="true" /></div>
+          <div className="desk-print-head"><span className="print-frame-anchor mono">{memo.frameCode || `FRM ${number}A`}</span><Grip size={15} aria-hidden="true" /></div>
           <DeskCover memo={memo} onSwatchCopy={onSwatchCopy} onSwatchCopyError={onSwatchCopyError} />
           <div className="desk-print-caption">
             <h3><button type="button" id={'recipe-' + memo.id} className="card-primary-trigger" onClick={() => onOpen(memo)}>{memo.title}</button></h3>
@@ -160,7 +160,7 @@ export function LightTableDesk({ memos, pending, highlightedId, progress, compar
             {follow && <FollowProgressStamp progress={follow} />}
             <RollStamps roll={rolls.find(roll => roll.id === memo.rollId)} proofed={proofs.has(memo.id)} />
             <RollPicker memoId={memo.id} rollId={memo.rollId} rolls={rolls} onAssign={onAssign} />
-            <button type="button" className="desk-open" onClick={() => onOpen(memo)}>暗房跟调 <ArrowUpRight size={13} /></button>
+            <button type="button" className="desk-open" onClick={() => onOpen(memo)}>暗房跟调</button>
             <CompareToggle title={memo.title} slot={compareSlot} onToggle={() => onCompare(memo.id)} />
             <button type="button" onClick={() => onCopy(memo)}><Clipboard size={13} /> 复制</button>
             <button type="button" className="favorite-button" aria-pressed={memo.favorite} disabled={pending.has(memo.id)}

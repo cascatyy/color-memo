@@ -204,7 +204,13 @@ export function FollowAlongDialog({ memo, onClose, onEdit, onDelete, onDerive, p
   </>;
 
   return (
-    <DialogShell title={memo.title} eyebrow={<>{memo.frameCode && <span>{memo.frameCode}</span>}<span>{SOURCE_APP_META[memo.sourceApp].label}</span><span>{STYLE_CATEGORY_META[memo.category].label}</span></>}
+    <DialogShell title={memo.title} eyebrow={<>{memo.frameCode && <span className="mono">{memo.frameCode}</span>}<span>{SOURCE_APP_META[memo.sourceApp].label}</span><span>{STYLE_CATEGORY_META[memo.category].label}</span></>}
+      headerActions={close => onNavigate && (previous || next) ? (
+        <nav className="follow-header-nav" aria-label="浏览配方">
+          <button type="button" className="follow-prev icon-button" aria-label="上一条配方" title="上一条（←）" disabled={!previous || deleting} onClick={() => previous && moveTo(previous, close)}><ChevronLeft size={16} /></button>
+          <button type="button" className="follow-next icon-button" aria-label="下一条配方" title="下一条（→）" disabled={!next || deleting} onClick={() => next && moveTo(next, close)}><ChevronRight size={16} /></button>
+        </nav>
+      ) : null}
       className="follow-dialog" allowDismiss={() => !deletingRef.current} onClose={() => (afterClose.current ?? onClose)()}
       onKeyDown={event => {
         if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey ||
@@ -219,47 +225,44 @@ export function FollowAlongDialog({ memo, onClose, onEdit, onDelete, onDerive, p
       }}>
       {close => <>
         <div className="follow-bar" data-complete={isComplete ? '' : undefined}>
-            <div className="follow-tab-row"><SlidingTabs label="跟调视图" value={tab} options={followTabs} onChange={next => {
-              if (next === tab) return;
-              playDetentTick();
-              if (next === 'sandbox') setSandboxVisited(true);
-              setTab(next);
-            }} /><RollPicker memoId={memo.id} rollId={memo.rollId} rolls={rolls} onAssign={onAssign} /></div>
-            {tab === 'checklist' && <div className="progress-box">
-              <div className="progress-ring" data-complete={isComplete ? '' : undefined} role="progressbar" aria-label="跟调进度" aria-valuenow={percent}
-                aria-valuetext={`已调 ${checked.size} / ${total} 项${isComplete ? '，已全部调完' : ''}`}>
-                <svg viewBox="0 0 64 64" aria-hidden="true">
-                  <circle className="ring-track" cx="32" cy="32" r="27" />
-                  <circle className="ring-fill" cx="32" cy="32" r="27" pathLength="100" style={{ strokeDashoffset: 100 - percent }} />
-                </svg>
-                <b aria-hidden="true">{percent}%</b>
-              </div>
-              <div className="progress-meta"><strong>{isComplete ? '校样通过' : '跟调进度'}</strong><span aria-live="polite">已调 <b>{checked.size} / {total}</b> 项</span></div>
-              {isComplete && (
-                <span key={proofStampSeq} className="proof-stamp mono" data-fresh={proofStampSeq > 0 ? '' : undefined} role="status">
-                  <i>PROOFED</i>
-                  <b>已调完</b>
-                </span>
-              )}
-              {checked.size > 0 && <button type="button" className="reset-checks" onClick={() => {
-                playDetentTick(0.85);
-                setJustCheckedId(undefined);
-                updateChecks(new Set());
-                (remainingToggle.current ?? paramsRef.current)?.focus();
-              }}>
-                <RotateCcw size={13} />重置打勾
-              </button>}
-            </div>}
-          {tab === 'checklist' && <div className="follow-tools">
-            {total > 0 && <button type="button" ref={remainingToggle} className="button button-quiet study-toggle" aria-pressed={remainingOnly}
-              onClick={() => { playDetentTick(); setRemainingOnly(current => !current); }}>仅看未调</button>}
-            <button type="button" className="button button-quiet reference-toggle" aria-expanded={referenceOpen} onClick={() => setReferenceOpen(!referenceOpen)}>{referenceOpen ? '收起参考' : '查看参考'}</button>
+          <SlidingTabs label="跟调视图" value={tab} options={followTabs} onChange={next => {
+            if (next === tab) return;
+            playDetentTick();
+            if (next === 'sandbox') setSandboxVisited(true);
+            setTab(next);
+          }} />
+          {tab === 'checklist' && <div className="progress-box">
+            <div className="progress-ring" data-complete={isComplete ? '' : undefined} role="progressbar" aria-label="跟调进度" aria-valuenow={percent}
+              aria-valuetext={`已调 ${checked.size} / ${total} 项${isComplete ? '，已全部调完' : ''}`}>
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <circle className="ring-track" cx="32" cy="32" r="27" />
+                <circle className="ring-fill" cx="32" cy="32" r="27" pathLength="100" style={{ strokeDashoffset: 100 - percent }} />
+              </svg>
+              <b aria-hidden="true">{percent}%</b>
+            </div>
+            <div className="progress-meta"><strong>{isComplete ? '校样通过' : '跟调进度'}</strong><span aria-live="polite">已调 <b>{checked.size} / {total}</b> 项</span></div>
+            {isComplete && (
+              <span key={proofStampSeq} className="proof-stamp mono" data-fresh={proofStampSeq > 0 ? '' : undefined} role="status">
+                <i>PROOFED</i>
+                <b>已调完</b>
+              </span>
+            )}
+            {checked.size > 0 && <button type="button" className="reset-checks" onClick={() => {
+              playDetentTick(0.85);
+              setJustCheckedId(undefined);
+              updateChecks(new Set());
+              (remainingToggle.current ?? paramsRef.current)?.focus();
+            }}>
+              <RotateCcw size={13} />重置打勾
+            </button>}
           </div>}
+          <div className="follow-tools">
+            <RollPicker memoId={memo.id} rollId={memo.rollId} rolls={rolls} onAssign={onAssign} />
+            {tab === 'checklist' && total > 0 && <button type="button" ref={remainingToggle} className="button button-quiet study-toggle" aria-pressed={remainingOnly}
+              onClick={() => { playDetentTick(); setRemainingOnly(current => !current); }}>仅看未调</button>}
+            {tab === 'checklist' && <button type="button" className="button button-quiet reference-toggle" aria-expanded={referenceOpen} onClick={() => setReferenceOpen(!referenceOpen)}>{referenceOpen ? '收起参考' : '查看参考'}</button>}
+          </div>
         </div>
-        {onNavigate && (previous || next) && <nav className="follow-navigation" aria-label="浏览配方">
-          <button type="button" className="follow-prev button button-quiet" disabled={!previous || deleting} onClick={() => previous && moveTo(previous, close)}><ChevronLeft size={15} />上一条</button>
-          <button type="button" className="follow-next button button-quiet" disabled={!next || deleting} onClick={() => next && moveTo(next, close)}>下一条<ChevronRight size={15} /></button>
-        </nav>}
         {tab === 'checklist' && progressError && <p className="follow-progress-error danger-text" role="status">浏览器无法记住本次进度。</p>}
         {tab === 'checklist' && <div className="dialog-scroll follow-layout">
           <aside className="follow-reference" aria-label="参考图片">

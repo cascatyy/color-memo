@@ -5,6 +5,7 @@ import { attachDialogBehaviors, closeTopLayer, openModalDialog } from '../utils/
 interface DialogShellProps {
   title: string;
   eyebrow?: ReactNode;
+  headerActions?: (close: () => void) => ReactNode;
   className: string;
   dismiss?: 'any' | 'closerequest';
   allowDismiss?: () => boolean;
@@ -14,7 +15,7 @@ interface DialogShellProps {
   children: (close: () => void) => ReactNode;
 }
 
-export function DialogShell({ title, eyebrow, className, dismiss = 'any', allowDismiss, initialFocus = 'close', onKeyDown, onClose, children }: DialogShellProps) {
+export function DialogShell({ title, eyebrow, headerActions, className, dismiss = 'any', allowDismiss, initialFocus = 'close', onKeyDown, onClose, children }: DialogShellProps) {
   const headingId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
@@ -42,7 +43,10 @@ export function DialogShell({ title, eyebrow, className, dismiss = 'any', allowD
           {eyebrow && <div className="eyebrow dialog-eyebrow">{eyebrow}</div>}
           <h1 id={headingId}>{title}</h1>
         </div>
-        <button type="button" className="icon-button dialog-close" aria-label="关闭" onClick={close} data-initial-focus={initialFocus === 'close' ? '' : undefined}><X size={19} /></button>
+        <div className="dialog-header-actions">
+          {headerActions?.(close)}
+          <button type="button" className="icon-button dialog-close" aria-label="关闭" onClick={close} data-initial-focus={initialFocus === 'close' ? '' : undefined}><X size={19} /></button>
+        </div>
       </header>
       {children(close)}
     </dialog>

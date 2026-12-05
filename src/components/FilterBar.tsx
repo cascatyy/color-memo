@@ -56,7 +56,8 @@ export function FilterBar({
     <div className="library-search-row">
       <div className="search-box" role="search">
         <Search size={16} aria-hidden="true" />
-        <input ref={searchRef} type="search" aria-label="搜索调色备忘录" placeholder="搜索标题、标签、参数…" value={search} onChange={event => onSearch(event.target.value)} />
+        <label htmlFor="library-search" className="sr-only">搜索调色备忘录</label>
+        <input id="library-search" ref={searchRef} type="search" placeholder="搜索标题、标签、参数…" value={search} onChange={event => onSearch(event.target.value)} />
         {search && <button type="button" className="search-clear" aria-label="清除搜索" onClick={onClearSearch}><X size={14} /></button>}
         {!search && <kbd className="search-slash" aria-hidden="true">/</kbd>}
         <button type="button" className="command-launch" aria-haspopup="dialog" aria-label={`快速指令与配方检索（${commandHint}）`} onClick={onCommand}><kbd>{commandHint}</kbd></button>
@@ -71,10 +72,13 @@ export function FilterBar({
     <div className="style-rail" role="group" aria-label="风格筛选">
       {(['all', ...categories] as const).map(id => {
         const meta = id === 'all' ? undefined : STYLE_CATEGORY_META[id];
-        return <button type="button" key={id} className="filter-pill" aria-pressed={id === category} onClick={() => detent(() => onCategory(id === category ? 'all' : id))}>
+        const count = id === 'all' ? styleTotal : styleCounts.get(id) ?? 0;
+        return <button type="button" key={id} className="filter-pill" aria-pressed={id === category}
+          data-empty={id !== 'all' && count === 0 ? '' : undefined}
+          onClick={() => detent(() => onCategory(id === category ? 'all' : id))}>
           {meta && <i className="style-swatch" style={{ '--style-swatch': meta.swatches[2] } as CSSProperties} aria-hidden="true" />}
           <span>{meta?.label ?? '全部风格'}</span>
-          <b>{String(id === 'all' ? styleTotal : styleCounts.get(id) ?? 0).padStart(2, '0')}</b>
+          <b>{String(count).padStart(2, '0')}</b>
         </button>;
       })}
     </div>

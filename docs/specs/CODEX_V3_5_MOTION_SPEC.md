@@ -5,7 +5,7 @@
 1. **`index.html`**：从 Google Fonts `<link>` 中**彻底删除 `Ma+Shan+Zheng`**（保留 `Noto Serif SC`、`Fraunces`、`Syne`、`Noto Sans SC`、`JetBrains Mono` 五套高品质字体）。
 2. **`src/styles/index.css`**：彻底删除 `--font-hand`，严禁在任何地方使用手写体/楷体/行书或 `-2deg` 歪斜文字。
 3. **`src/components/SmartNoteBento.tsx` (`.clipper-annotation`)**：
-   - 将原本歪斜的文字替换为克制、高级的**瑞士画报双语批注栏**（水平对齐，绝不倾斜）：
+   - 将原本歪斜的文字替换为高辨识度的**瑞士画报双语批注栏**（水平对齐，绝不倾斜）：
      ```tsx
      <p className="clipper-annotation mixed-type">
        <span className="annotation-kicker mono">01 // QUICK CLIP</span>
@@ -23,7 +23,7 @@
 ---
 
 ## 2. 必改项二：全屏可互动鼠标响应背景 (`src/components/InteractiveBackdrop.tsx`)
-用户明确要求：**“在背景加一个可互动的动效，就是鼠标移动就可以动的这种，类似于这种动效，你多加一点”**，同时保持苹果/徕卡画报的简约高级克制感（绝不炫彩刺眼）。
+用户明确要求：**“在背景加一个可互动的动效，就是鼠标移动就可以动的这种，类似于这种动效，你多加一点”**，突出徕卡暗房与独立画报的高张力光学互动表现力。
 
 新建 `src/components/InteractiveBackdrop.tsx` 并在 `src/App.tsx` 根节点挂载：
 1. **视觉与物理机制（Optical Rangefinder Field · 光学取景微棱镜矩阵）**：

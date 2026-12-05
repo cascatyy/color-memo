@@ -41,27 +41,6 @@ dialog.dialog[open] {
 
 dialog[data-closing] { pointer-events: none; }
 
-dialog.clipper-drawer {
-  inset: 0 0 0 auto;
-  margin: 0;
-  width: min(100%, 34rem);
-  max-height: none;
-  height: 100%;
-  height: 100dvh;
-  border-block: 0;
-  border-inline-end: 0;
-  border-radius: 0;
-  border-inline-start: 3px solid var(--accent-ink);
-  box-shadow: -8px 0 0 var(--print-shadow);
-}
-.clipper-drawer .dialog-header {
-  padding-inline: clamp(0.85rem, 3vw, 1.55rem);
-  background: var(--bg-elevated);
-}
-.clipper-drawer-content { padding: clamp(0.85rem, 3vw, 1.55rem); }
-.clipper-drawer .clipper-column { padding: 0; }
-.clipper-drawer .quick-clip-status { margin-top: 0.5rem; }
-
 .dialog-header, .dialog-footer {
   display: flex;
   justify-content: space-between;
@@ -100,6 +79,25 @@ dialog.clipper-drawer {
   padding-left: 0.5rem;
   color: var(--text-secondary);
   letter-spacing: 0.065em;
+}
+
+.dialog-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+}
+
+.follow-header-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.follow-header-nav .icon-button {
+  border-color: var(--border-visible);
+  background: var(--bg-surface);
+  color: var(--text-primary);
 }
 
 .dialog-close {
@@ -142,20 +140,21 @@ dialog.clipper-drawer {
 .follow-bar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
-  padding: 0.55rem 1.3rem;
+  gap: 0.5rem 0.9rem;
+  padding: 0.5rem 1.3rem;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-surface);
 }
 
 .follow-bar .progress-box {
-  flex: 1;
+  flex: 1 1 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.6rem;
   margin: 0;
   padding: 0;
   border: 0;
@@ -165,10 +164,10 @@ dialog.clipper-drawer {
 .progress-ring {
   position: relative;
   display: grid;
-  flex: 0 0 46px;
+  flex: 0 0 38px;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 38px;
+  height: 38px;
 }
 
 .progress-ring svg {
@@ -344,9 +343,8 @@ dialog.clipper-drawer {
 
 .memo-note h2, .follow-group h2 {
   margin: 0 0 0.5rem;
-  font: 800 0.82rem/1.3 var(--font-sans);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font: 700 0.85rem/1.3 var(--font-sans);
+  letter-spacing: 0.02em;
   color: var(--accent-ink);
 }
 
@@ -552,7 +550,7 @@ legend { padding: 0; }
   max-block-size: 14rem;
   line-height: 1.55;
 }
-input::placeholder, textarea::placeholder { color: var(--text-secondary); opacity: 0.82; }
+input::placeholder, textarea::placeholder { color: var(--text-secondary); opacity: 1; }
 .field-hint { flex-basis: 100%; color: var(--text-secondary); font-size: 0.8rem; font-weight: 400; line-height: 1.55; }
 
 .source-picker { display: grid; grid-template-columns: minmax(100px, 1fr) auto; align-items: end; gap: 8px; margin-bottom: 13px; }
@@ -750,21 +748,13 @@ dialog.command-dialog { width: min(calc(100% - 24px), 39rem); }
 
 /* Follow-along controls and tone plot */
 .follow-bar, .follow-tools { flex-wrap: wrap; }
-.follow-tools { display: flex; gap: 0.35rem; align-items: center; }
-.follow-tools .button, .follow-navigation .button, .follow-group header .button, .compare-toolbar .button {
-  min-height: 2rem;
-  padding: 0.26rem 0.48rem;
-  font-size: 0.75rem;
+.follow-tools { display: flex; gap: 0.38rem; align-items: center; margin-inline-start: auto; }
+.follow-tools .button, .follow-group header .button, .compare-toolbar .button {
+  min-height: 2.15rem;
+  padding: 0.26rem 0.55rem;
+  font-size: 0.78rem;
 }
 .study-toggle[aria-pressed='true'] { color: var(--accent-ink); border-color: currentColor; background: var(--accent-wash); box-shadow: 2px 2px 0 var(--print-shadow); }
-.follow-navigation {
-  display: flex;
-  flex: none;
-  gap: 0.4rem;
-  padding: 0.42rem clamp(0.85rem, 2vw, 1.3rem);
-  border-bottom: var(--ink-thin);
-  background: var(--bg-canvas);
-}
 .follow-group header { display: flex; align-items: baseline; justify-content: space-between; gap: 0.45rem; padding-bottom: 0.35rem; }
 .follow-group header h2 { overflow-wrap: anywhere; }
 .follow-group header button { flex: none; }

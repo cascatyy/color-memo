@@ -25,7 +25,7 @@ function seed(
   });
   return {
     id, frameCode: `FRM ${String(index).padStart(2, '0')}A`, title, sourceApp, tags, coverImageId,
-    images: [{ id: coverImageId, dataUrl: `/samples/${photo}.jpg`, name: `${photo}.jpg` }],
+    images: [{ id: coverImageId, dataUrl: `/samples/${photo}.jpg`, name: `${photo}.jpg`, width: 1120, height: 751 }],
     groups, note, favorite, createdAt: date, updatedAt: date, category: inferStyleCategory({ title, tags, note, sourceApp }),
   };
 }

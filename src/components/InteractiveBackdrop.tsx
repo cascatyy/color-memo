@@ -144,7 +144,7 @@ export function InteractiveBackdrop() {
       bloomAlpha: 0.16,
     };
 
-    // Restrained 2-color Leica editorial spectrum (Vermilion + Film Amber + Archival Ink)
+    // 2-color Leica darkroom spectrum (Vermilion + Film Amber + Archival Ink)
     const spectrum = () => [palette.vermilion, palette.amber, palette.vermilion, palette.silver];
 
     function drawLattice(dots: Path2D, crosshairs?: Path2D) {
